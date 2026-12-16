@@ -3,12 +3,6 @@
   "description": "Read-only deterministic engineering input for Section 232 Proclamation 11021 <15.0% device-only metal-weight ratio calculation and weight-reduction tax-savings simulation. Accepts either a single BOM JSON object or a multi-SKU CSV string. Strictly 6-digit WCO HS reference only — NOT licensed customs business (19 CFR § 111.1 / CBP HQ H350722) and NOT a legal FTO opinion (37 CFR § 11.14).",
   "type": "object",
   "schemaVersion": 1,
-  "x-mcp-annotations": {
-    "readOnlyHint": true,
-    "destructiveHint": false,
-    "idempotentHint": true,
-    "openWorldHint": false
-  },
   "properties": {
     "mode": {
       "title": "Execution Mode",
@@ -44,7 +38,8 @@
       "type": "number",
       "description": "Per-unit customs value in USD used to model Proclamation 11021 full-value Section 232 exposure and weight-reduction savings.",
       "default": 48.0,
-      "minimum": 0
+      "minimum": 0,
+      "editor": "number"
     },
     "section232_rate_pct": {
       "title": "Section 232 Rate (%)",
@@ -52,7 +47,8 @@
       "description": "Applicable Section 232 derivative rate (typically 25 or 50).",
       "default": 25.0,
       "minimum": 0,
-      "maximum": 200
+      "maximum": 200,
+      "editor": "number"
     },
     "target_ratio_pct": {
       "title": "Target Safe-Harbor Metal Ratio (%)",
@@ -60,14 +56,16 @@
       "description": "Engineering redesign target strictly below 15.0% (default 14.5%).",
       "default": 14.5,
       "minimum": 0.1,
-      "maximum": 14.99
+      "maximum": 14.99,
+      "editor": "number"
     },
     "polymer_density_ratio": {
       "title": "Polymer-to-Metal Density Ratio",
       "type": "number",
       "description": "Weight ratio of replacement engineering polymer (e.g., PA6-GF30) to replaced metal (default 0.45 vs aluminum).",
       "default": 0.45,
-      "minimum": 0
+      "minimum": 0,
+      "editor": "number"
     },
     "components": {
       "title": "BOM Components List (Single Mode)",
@@ -88,7 +86,8 @@
       "title": "Include Federal Register Section 232 Reference Metadata",
       "type": "boolean",
       "description": "Attach keyless federalregister.gov/api/v1 query URLs & reference metadata.",
-      "default": true
+      "default": true,
+      "editor": "checkbox"
     }
   }
 }
