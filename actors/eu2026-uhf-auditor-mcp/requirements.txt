@@ -1,2 +1,2 @@
 # Optional in local CLI test mode; installed automatically in Apify cloud Docker builds
-apify>=2.0.0,<3.0.0
+apify==4.3.0

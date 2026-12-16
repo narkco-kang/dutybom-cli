@@ -4,6 +4,7 @@
   "items": [
     {
       "order_id": "EU-1001",
+      "declaration_type": "H7",
       "sku": "TEE-BLK-M",
       "title": "Organic Cotton T-Shirt Black M",
       "wco_hs6": "610910",
@@ -15,6 +16,7 @@
     },
     {
       "order_id": "EU-1001",
+      "declaration_type": "H7",
       "sku": "TEE-WHT-L",
       "title": "Organic Cotton T-Shirt White L",
       "wco_hs6": "610910",
@@ -26,6 +28,7 @@
     },
     {
       "order_id": "EU-1001",
+      "declaration_type": "H7",
       "sku": "TEE-NVY-S",
       "title": "Organic Cotton T-Shirt Navy S",
       "wco_hs6": "610910",
@@ -37,6 +40,7 @@
     },
     {
       "order_id": "EU-1002",
+      "declaration_type": "H7",
       "sku": "CASE-SIL-BLU",
       "title": "Silicone Phone Case Blue",
       "wco_hs6": "392690",
@@ -48,6 +52,7 @@
     },
     {
       "order_id": "EU-1002",
+      "declaration_type": "H7",
       "sku": "CASE-SIL-RED",
       "title": "Silicone Phone Case Red",
       "wco_hs6": "392690",

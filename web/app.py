@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -156,11 +157,15 @@ class DutyBOMRequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/health":
+            bound_host = str(getattr(self.server, "bound_host", None) or self.server.server_address[0] or "")
+            is_render = bool(os.environ.get("RENDER"))
+            is_local_only = (bound_host in LOOPBACK_HOSTS) and not is_render
             self._send_json(
                 HTTPStatus.OK,
                 {
                     "status": "ok",
-                    "local_preview_only": True,
+                    "deployment_mode": "local" if is_local_only else "hosted",
+                    "local_preview_only": is_local_only,
                     "clickwrap_text": CLICKWRAP_ACK_TEXT,
                     "compliance": build_compliance_envelope(),
                 },
@@ -208,15 +213,30 @@ class DutyBOMRequestHandler(BaseHTTPRequestHandler):
 
             if path == "/api/eu-uhf":
                 period_days = _safe_int(body, "period_days", 30)
+                raw_uhf_regime = body.get("uhf_regime", "standard_direct_2eur")
+                if raw_uhf_regime is None or raw_uhf_regime == "":
+                    uhf_regime = "standard_direct_2eur"
+                elif isinstance(raw_uhf_regime, str):
+                    uhf_regime = raw_uhf_regime
+                else:
+                    raise ValueError(f"Field 'uhf_regime' must be a string (got {raw_uhf_regime!r}).")
                 if "csv_text" in body and body["csv_text"] is not None and body["csv_text"] != "":
                     if not isinstance(body["csv_text"], str):
                         raise ValueError("Field 'csv_text' must be a string.")
-                    result = audit_eu2026_csv(body["csv_text"], period_days=period_days)
+                    result = audit_eu2026_csv(
+                        body["csv_text"],
+                        period_days=period_days,
+                        uhf_regime=uhf_regime,
+                    )
                 else:
                     items = body.get("items")
                     if not isinstance(items, list):
                         raise ValueError("Provide either 'csv_text' (string) or 'items' (array of objects).")
-                    result = audit_eu2026_orders(items, period_days=period_days)
+                    result = audit_eu2026_orders(
+                        items,
+                        period_days=period_days,
+                        uhf_regime=uhf_regime,
+                    )
                 result["clickwrap_acknowledged"] = bool(body.get("clickwrap_accepted", False))
                 self._send_json(HTTPStatus.OK, result)
                 return
@@ -248,6 +268,7 @@ class DutyBOMRequestHandler(BaseHTTPRequestHandler):
 
 def create_server(host: str = "127.0.0.1", port: int = 8787, verbose: bool = False) -> ThreadingHTTPServer:
     srv = ThreadingHTTPServer((host, port), DutyBOMRequestHandler)
+    srv.bound_host = host  # type: ignore[attr-defined]
     srv.verbose = verbose  # type: ignore[attr-defined]
     return srv
 

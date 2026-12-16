@@ -1,9 +1,13 @@
+# Controlled production deployment: autoDeploy is disabled so Render production
+# deploys are manually triggered only after L1+L2+L3 external_release approval.
 services:
   - type: web
     name: dutybom-web
     runtime: python
     plan: free
+    domains:
+      - dutybom.yuemishuma.com
     buildCommand: "python3 -m unittest discover -s tests -v"
     startCommand: "python3 web/app.py --host 0.0.0.0 --port $PORT"
     healthCheckPath: /api/health
-    autoDeploy: true
+    autoDeploy: false

@@ -12,10 +12,11 @@
   ],
   "_meta": {
     "dev.dutybom/annotations": {
-      "readOnlyHint": true,
+      "readOnlyHint": false,
       "destructiveHint": false,
-      "idempotentHint": true,
+      "idempotentHint": false,
       "openWorldHint": false,
+      "sideEffectsDisclosed": "Deterministic math, but each cloud Apify run incurs a new Pay-Per-Event charge and writes output to a new Apify run Dataset (non-idempotent billing/storage); zero external system mutation.",
       "license": "MIT",
       "executionMode": "apify-actor-via-mcp-apify-com"
     }

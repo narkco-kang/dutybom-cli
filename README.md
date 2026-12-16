@@ -1,28 +1,36 @@
-# DutyBOM.dev — Local ¥0 MVP & Computational Apify/MCP Actors
+# DutyBOM.dev — Live Trade Engineering Workbench, MIT CLI & Apify/MCP Actors
+
+- **Live Web Workbench (Free Sandbox, Batch CSV & Creem.io Checkout via Clickwrap)**: [https://dutybom.yuemishuma.com](https://dutybom.yuemishuma.com) (fallback: [https://dutybom-web.onrender.com](https://dutybom-web.onrender.com))
+- **Paid Batch Audit Packs (`$49` / `$149` via Creem.io MoR)**: Open the hosted workbench → **Pricing** tab and explicitly confirm the non-brokerage / non-legal checkout consent before redirecting to Creem.io.
+- **Apify MCP Endpoints (`readOnlyHint: false` — cloud runs incur Apify Pay-Per-Event charges & write run output to your Apify Dataset; zero mutation of external user systems)**:
+  - `https://mcp.apify.com/?actors=dutybom/section232-bom-mcp`
+  - `https://mcp.apify.com/?actors=dutybom/eu2026-uhf-auditor-mcp`
 
 Deterministic, zero-dependency Python workbench for:
 
 1. **US Section 232 (`9903.82.03`, Proclamation 11021, eff. `2026-04-06`) `<15.0%` Device-Only Metal-Weight Calculator & Tax-Savings Simulator**
    - Strictly excludes packaging & accessories from denominator (packaging-dilution anti-cheat guard).
-   - Statutorily excludes Chapters `72`, `73`, `74`, and `76` base-metal articles from the `<15.0%` safe harbor.
+   - Statutorily excludes Chapters `72`, `73`, `74`, and `76` base-metal articles from the `<15.0%` safe harbor, and enforces CBP Russian aluminum smelt/cast origin checks (`aluminum_smelt_cast_country` / `non_russian_aluminum_attested` required whenever `aluminum_g > 0`; Russian origin is ineligible for `9903.82.03`).
    - Tracks `steel`, `aluminum`, and `copper` Annex IV weights separately and outputs **CBP CSMS #68253075 / #68855869** kg worksheet rows.
    - Simulates exact pure metal removal and engineering polymer substitution deltas to hit `14.5%` and quantifies USD tariff savings per unit & per `1,000` units.
    - Processes `50–1,000+` SKU CSV batches in `< 1 s` with deterministic **SHA-256** input/output fingerprints.
-2. **EU 2026 (`2026-07-01` €3/item Flat Duty + `2026-11-01` €2/line UHF) Parcel Consolidation & PID/IOSS Auditor**
-   - Quantifies raw unconsolidated customs fee bleed vs line-consolidated optimized fee across identical `(order_id, wco_hs6, origin_country)` variants.
-   - Reports both **Full Line-Consolidation Savings (`€3 + €2 = €5/line`)** and **Conservative UHF-Only Savings (`€2/line`)**, plus monthly `€` projection.
-   - Flags missing PIDs, missing/malformed IOSS numbers, and consignments exceeding `€150`.
+2. **EU 2026 Parcel Consolidation & PID/IOSS Scenario Auditor (Council Reg (EU) 2026/382 `€3/item` + Commission Delegated Reg (EU) 2026/2152 `€2.00/€0.50` UHF)**
+   - **Regulatory schedule (with scope assumptions)**: Models the `2026-07-01` **Council Regulation (EU) 2026/382** `€3/item` transitional flat duty on eligible `<= €150` consignments and the `2026-11-01` **Commission Delegated Regulation (EU) 2026/2152** Union Handling Fee (UHF) — **Standard Direct-Dispatch `€2.00/item` rate by default** (`uhf_regime="standard_direct_2eur"`), or **`€0.50/item` when qualifying EU customs-warehousing conditions are met** (`uhf_regime="customs_warehouse_050eur"`).
+   - **H7 vs H1 & TARIC anti-false-merge discipline (per European Commission Guidance)**: Omitted/blank `declaration_type` defaults to `H1` across **all** consignments (`<= €150` and `> €150`), requiring matching 10-digit TARIC codes to merge (6-digit-only H1 lines are never merged -> `€0` savings). Distinct input TARIC/CN8 subheadings sharing a 6-digit WCO HS prefix are **never** merged into false savings (output still reports strictly 6-digit WCO HS references). Supply explicit `declaration_type="H7"` (`<= €150` consignments only; `H7` above `€150` fails closed) to enable simplified HS6-only grouping.
+   - Quantifies modeled line-consolidation fee deltas across identical mergeable `(consignment, classification, origin_country)` rows: **Modeled Full Line-Consolidation Savings (`€3 + €2 = €5/line` standard direct-dispatch, or `€3 + €0.50 = €3.50/line` customs warehouse)** and **Modeled UHF-Only Savings (`€2.00/line` or `€0.50/line`)**, plus monthly `€` scenario projection.
+   - Preserves explicit `consignment_id` / `parcel_id` / `shipment_id` parcel boundaries across orders, and flags missing PIDs, missing/malformed IOSS numbers, and consignments exceeding `€150`.
+   - **Hosted Upload & Apify Dataset Privacy Note**: The hosted EU web workbench transmits `order_id`, `consignment_id`, `sku`, and `pid` verbatim (while stripping extra columns like `title`/`product_name` and pseudonymizing `ioss_number` locally). When using the Apify cloud Actor, Apify Cloud Run Input receives whatever `items`/`csv_text` you submit, while Apify Run Dataset Output stores only derived audit fields (`order_id`, `consignment_id`, `sku`, `wco_hs6_reference`, status flags — not raw `ioss_number` or raw `pid` values). Do **not** put customer emails or personal names inside `order_id`, `consignment_id`, `sku`, or `pid` (use offline `python3 cli/dutybom_cli.py eu-uhf` for sensitive exports).
 3. **Official Public-Domain & CC BY 4.0 Data Tools (Zero Web Scraping)**
    - Keyless `federalregister.gov/api/v1` watcher query builder & response parser (date-chunked below the 2,000-row cap).
    - USITC `/reststop/exportList` parser strictly aggregated to **6-digit WCO HS reference headings**.
    - **CC BY 4.0** Google BigQuery `patents-public-data.patents.publications` parameterized SQL builder for `USRE` reissue family tracking and backward/forward citation trees.
-4. **2 Production-Structured Apify Store Pay-Per-Event (PPE) + MCP Actors** (`actors/section232-bom-mcp/` & `actors/eu2026-uhf-auditor-mcp/`) with `readOnlyHint: true`, MCP `server.json`, `Dockerfile`, and local zero-dependency CLI test mode.
+4. **2 Production-Structured Apify Store Pay-Per-Event (PPE) + MCP Actors** (`actors/section232-bom-mcp/` & `actors/eu2026-uhf-auditor-mcp/`) with disclosed cloud side effects (`readOnlyHint: false` due to Apify PPE billing & Dataset writes; zero external user-system mutation), MCP `server.json`, `Dockerfile`, and local zero-dependency CLI test mode.
 
 ---
 
 ## Mandatory Legal & Compliance Boundary
 
-> **DutyBOM.dev Informational Engineering & Research Tool Only**: All outputs use **6-digit WCO HS reference codes only**. DutyBOM.dev does **NOT** generate official 8-digit or 10-digit US CBP entry-filing HTSUS classifications, does **NOT** conduct customs business under `19 U.S.C. § 1641` / `19 CFR §§ 111.1, 111.4` (see CBP `HQ H350722`), and does **NOT** provide legal advice or patent Freedom-to-Operate (FTO) opinions under `37 CFR § 11.14`. All billing UI elements in this local MVP are marked **`LOCAL PREVIEW — NOT CONNECTED TO LIVE BILLING`**.
+> **DutyBOM.dev Informational Engineering & Research Tool Only**: All outputs use **6-digit WCO HS reference codes only**. DutyBOM.dev does **NOT** generate official 8-digit or 10-digit US CBP entry-filing HTSUS classifications, does **NOT** conduct customs business under `19 U.S.C. § 1641` / `19 CFR §§ 111.1, 111.4` (see CBP `HQ H350722`), and does **NOT** provide legal advice or patent Freedom-to-Operate (FTO) opinions under `37 CFR § 11.14`. Paid high-volume batch packs are processed via Creem.io Merchant-of-Record; the hosted Workbench UI enforces mandatory local clickwrap and per-session checkout consent checkboxes as a navigation gate before opening Creem.io checkout (not server-side checkout enforcement at Creem.io).
 
 ---
 
@@ -76,4 +84,4 @@ python3 actors/eu2026-uhf-auditor-mcp/main.py \
 # docker build -f actors/eu2026-uhf-auditor-mcp/Dockerfile .
 ```
 
-> **Apify Store PPE & MCP Note**: Pay-Per-Event billing events (`sku-audit`, `batch-csv-audit`, `order-audit`, `batch-eu-csv-audit`) are configured in Apify Console and charged via `PPEChargeAdapter` (with `event_charge_limit_reached` handling). MCP exposure in V1 routes through Apify's official `mcp.apify.com` Actor runner (`readOnlyHint: true`, see `server.json`).
+> **Apify Store PPE & MCP Note**: Pay-Per-Event billing events (`sku-audit`, `batch-csv-audit`, `order-audit`, `batch-eu-csv-audit`) are configured in Apify Console and charged via `PPEChargeAdapter` (with `event_charge_limit_reached` handling). Because each cloud run triggers a new PPE charge and writes output records to a new Apify run Dataset without deduplication, MCP metadata sets `readOnlyHint: false` and `idempotentHint: false` (`destructiveHint: false`, see `server.json`). For confidential BOMs or zero-cloud-transmission runs, use the offline MIT CLI (`cli/dutybom_cli.py`).

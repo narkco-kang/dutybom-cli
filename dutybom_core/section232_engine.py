@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -30,6 +31,46 @@ from .compliance import (
 )
 
 ANNEX_IV_METALS = ("steel", "aluminum", "copper")
+RUSSIAN_ALUMINUM_ORIGINS = frozenset({"RU", "RUS", "RUSSIA", "RUSSIAN FEDERATION"})
+# Standard ISO-3166-1 alpha-2 non-Russian country codes (excluding RU and ambiguous placeholders NA/XX/ZZ/UN/UK)
+NON_RUSSIAN_ALUMINUM_ISO2_CODES = frozenset(
+    {
+        "AD", "AE", "AF", "AG", "AI", "AL", "AM", "AO", "AR", "AS", "AT", "AU", "AW", "AX", "AZ",
+        "BA", "BB", "BD", "BE", "BF", "BG", "BH", "BI", "BJ", "BL", "BM", "BN", "BO", "BQ", "BR",
+        "BS", "BT", "BW", "BY", "BZ", "CA", "CC", "CD", "CF", "CG", "CH", "CI", "CK", "CL", "CM",
+        "CN", "CO", "CR", "CU", "CV", "CW", "CX", "CY", "CZ", "DE", "DJ", "DK", "DM", "DO", "DZ",
+        "EC", "EE", "EG", "EH", "ER", "ES", "ET", "FI", "FJ", "FK", "FM", "FO", "FR", "GA", "GB",
+        "GD", "GE", "GF", "GG", "GH", "GI", "GL", "GM", "GN", "GP", "GQ", "GR", "GT", "GU", "GW",
+        "GY", "HK", "HN", "HR", "HT", "HU", "ID", "IE", "IL", "IM", "IN", "IO", "IQ", "IR", "IS",
+        "IT", "JE", "JM", "JO", "JP", "KE", "KG", "KH", "KI", "KM", "KN", "KP", "KR", "KW", "KY",
+        "KZ", "LA", "LB", "LC", "LI", "LK", "LR", "LS", "LT", "LU", "LV", "LY", "MA", "MC", "MD",
+        "ME", "MF", "MG", "MH", "MK", "ML", "MM", "MN", "MO", "MP", "MQ", "MR", "MS", "MT", "MU",
+        "MV", "MW", "MX", "MY", "MZ", "NC", "NE", "NF", "NG", "NI", "NL", "NO", "NP", "NR", "NU",
+        "NZ", "OM", "PA", "PE", "PF", "PG", "PH", "PK", "PL", "PM", "PN", "PR", "PS", "PT", "PW",
+        "PY", "QA", "RE", "RO", "RS", "RW", "SA", "SB", "SC", "SD", "SE", "SG", "SH", "SI", "SJ",
+        "SK", "SL", "SM", "SN", "SO", "SR", "SS", "ST", "SV", "SX", "SY", "SZ", "TC", "TD", "TG",
+        "TH", "TJ", "TK", "TL", "TM", "TN", "TO", "TR", "TT", "TV", "TW", "TZ", "UA", "UG", "US",
+        "UY", "UZ", "VA", "VC", "VE", "VG", "VI", "VN", "VU", "WF", "WS", "YE", "YT", "ZA", "ZM",
+        "ZW",
+    }
+)
+NON_RUSSIAN_ALUMINUM_COUNTRY_NAMES = frozenset(
+    {
+        "ARGENTINA", "AUSTRALIA", "AUSTRIA", "AZERBAIJAN", "BAHRAIN", "BELGIUM",
+        "BOSNIA AND HERZEGOVINA", "BRAZIL", "BULGARIA", "CANADA", "CHILE", "CHINA",
+        "COLOMBIA", "CROATIA", "CZECH REPUBLIC", "CZECHIA", "DENMARK", "EGYPT", "ESTONIA",
+        "FINLAND", "FRANCE", "GERMANY", "GREAT BRITAIN", "GREECE", "HONG KONG", "HUNGARY",
+        "ICELAND", "INDIA", "INDONESIA", "IRELAND", "ISRAEL", "ITALY", "JAPAN", "KAZAKHSTAN",
+        "KOREA", "LATVIA", "LITHUANIA", "LUXEMBOURG", "MALAYSIA", "MEXICO", "MOROCCO",
+        "MOZAMBIQUE", "NAMIBIA", "NETHERLANDS", "NEW ZEALAND", "NORWAY", "OMAN",
+        "PEOPLE'S REPUBLIC OF CHINA", "PERU", "PHILIPPINES", "POLAND", "PORTUGAL", "QATAR",
+        "REPUBLIC OF KOREA", "ROMANIA", "SAUDI ARABIA", "SINGAPORE", "SLOVAKIA", "SLOVENIA",
+        "SOUTH AFRICA", "SOUTH KOREA", "SPAIN", "SWEDEN", "SWITZERLAND", "TAIWAN",
+        "TAJIKISTAN", "THAILAND", "TURKEY", "TURKIYE", "UAE", "UKRAINE",
+        "UNITED ARAB EMIRATES", "UNITED KINGDOM", "UNITED STATES",
+        "UNITED STATES OF AMERICA", "USA", "VIET NAM", "VIETNAM",
+    }
+)
 
 # Roles / keywords treated as non-device packaging or accessories (excluded from denominator)
 NON_DEVICE_ROLES = frozenset(
@@ -79,6 +120,63 @@ ZERO = Decimal("0")
 HUNDRED = Decimal("100")
 THOUSAND = Decimal("1000")
 
+# Canonical header alias map used to reject duplicate or alias-colliding CSV columns (fail-closed)
+S232_CSV_HEADER_ALIASES: Dict[str, str] = {
+    "wco_hs6": "wco_hs6",
+    "hs6": "wco_hs6",
+    "steel_g": "steel_g",
+    "steel_weight_g": "steel_g",
+    "aluminum_g": "aluminum_g",
+    "aluminium_g": "aluminum_g",
+    "aluminum_weight_g": "aluminum_g",
+    "aluminium_weight_g": "aluminum_g",
+    "copper_g": "copper_g",
+    "copper_weight_g": "copper_g",
+    "other_metal_g": "other_metal_g",
+    "other_metal_weight_g": "other_metal_g",
+    "non_metal_g": "non_metal_g",
+    "non_metal_weight_g": "non_metal_g",
+    "packaging_g": "packaging_g",
+    "packaging_weight_g": "packaging_g",
+    "accessory_g": "accessory_g",
+    "accessory_weight_g": "accessory_g",
+    "part_name": "part_name",
+    "component_name": "part_name",
+    "material_type": "material_type",
+    "material": "material_type",
+    "component_role": "component_role",
+    "role": "component_role",
+    "aluminum_smelt_cast_country": "aluminum_smelt_cast_country",
+    "al_smelt_cast_country": "aluminum_smelt_cast_country",
+    "smelt_cast_country": "aluminum_smelt_cast_country",
+    "non_russian_aluminum_attested": "non_russian_aluminum_attested",
+}
+
+
+def _validate_s232_csv_headers(fieldnames: Sequence[Optional[str]]) -> None:
+    seen_norm: Dict[str, str] = {}
+    seen_canonical: Dict[str, str] = {}
+    for raw_h in fieldnames:
+        if raw_h is None:
+            continue
+        cleaned = raw_h.strip()
+        norm = cleaned.lower()
+        if not norm:
+            continue
+        if norm in seen_norm:
+            raise ValueError(
+                f"Duplicate CSV header '{cleaned}' (normalized '{norm}') is not allowed; "
+                f"remove duplicate columns so weights/parameters cannot silently overwrite each other."
+            )
+        seen_norm[norm] = cleaned
+        canonical = S232_CSV_HEADER_ALIASES.get(norm, norm)
+        if canonical in seen_canonical:
+            raise ValueError(
+                f"Conflicting CSV header aliases '{seen_canonical[canonical]}' and '{cleaned}' "
+                f"both map to canonical field '{canonical}'; keep only one column."
+            )
+        seen_canonical[canonical] = cleaned
+
 
 def _dec(value: Any, default: str = "0", *, field_name: str = "numeric field") -> Decimal:
     if value is None or value == "":
@@ -94,6 +192,42 @@ def _dec(value: Any, default: str = "0", *, field_name: str = "numeric field") -
     return dec
 
 
+def _normalize_smelt_cast_country(raw: Optional[str]) -> str:
+    if raw is None:
+        return ""
+    if isinstance(raw, bool):
+        raise ValueError(f"Invalid boolean value for aluminum_smelt_cast_country: {raw!r}")
+    return re.sub(r"\s+", " ", str(raw).strip()).upper()
+
+
+def _classify_aluminum_origin(raw: Optional[str]) -> Tuple[str, str]:
+    """Return (normalized_origin, classification) in {'missing', 'russian', 'valid_non_russian', 'unrecognized'}."""
+    al_origin = _normalize_smelt_cast_country(raw)
+    if not al_origin:
+        return ("", "missing")
+    if al_origin in RUSSIAN_ALUMINUM_ORIGINS:
+        return (al_origin, "russian")
+    if al_origin in NON_RUSSIAN_ALUMINUM_ISO2_CODES or al_origin in NON_RUSSIAN_ALUMINUM_COUNTRY_NAMES:
+        return (al_origin, "valid_non_russian")
+    return (al_origin, "unrecognized")
+
+
+def _parse_optional_bool(raw: Any, *, field_name: str) -> Optional[bool]:
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        norm = raw.strip().lower()
+        if not norm:
+            return None
+        if norm in ("true", "1", "yes", "y"):
+            return True
+        if norm in ("false", "0", "no", "n"):
+            return False
+    raise ValueError(f"Invalid boolean value for {field_name}: {raw!r} (expected true/false).")
+
+
 def _q2(value: Decimal) -> float:
     return float(value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
@@ -106,26 +240,241 @@ def _q6(value: Decimal) -> float:
     return float(value.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP))
 
 
+_STEEL_SUBSTRINGS = (
+    "steel",
+    "stainless",
+    "ss304",
+    "ss316",
+    "ss201",
+    "ss430",
+    "carbon_steel",
+    "galvanized",
+    "galvanised",
+    "cast_iron",
+    "wrought_iron",
+    "ductile_iron",
+    "pig_iron",
+    "iron_steel",
+    "tinplate",
+)
+_ALUMINUM_SUBSTRINGS = (
+    "aluminum",
+    "aluminium",
+    "al6061",
+    "al6063",
+    "al7075",
+    "al5052",
+    "al3003",
+    "adc12",
+    "alloy_al",
+)
+_COPPER_SUBSTRINGS = (
+    "copper",
+    "brass",
+    "bronze",
+    "c11000",
+    "c26000",
+)
+_OTHER_METAL_TOKENS = frozenset(
+    {
+        "other_metal",
+        "zinc",
+        "zamak",
+        "titanium",
+        "ti6al4v",
+        "magnesium",
+        "nickel",
+        "tin",
+        "gold",
+        "silver",
+        "tungsten",
+        "lead",
+        "cobalt",
+        "chromium",
+        "chrome",
+    }
+)
+_NON_METAL_EXACT = frozenset(
+    {
+        "non_metal",
+        "nonmetal",
+        "plastic",
+        "polymer",
+        "abs",
+        "abs_pc",
+        "pc_abs",
+        "polycarbonate",
+        "pc",
+        "pp",
+        "polypropylene",
+        "pe",
+        "polyethylene",
+        "hdpe",
+        "ldpe",
+        "pvc",
+        "nylon",
+        "pa6",
+        "pa66",
+        "pa12",
+        "pa6_gf30",
+        "pa66_gf30",
+        "pom",
+        "acetal",
+        "delrin",
+        "tpu",
+        "tpe",
+        "silicone",
+        "rubber",
+        "epdm",
+        "neoprene",
+        "wood",
+        "bamboo",
+        "glass",
+        "ceramic",
+        "porcelain",
+        "fabric",
+        "textile",
+        "cotton",
+        "polyester",
+        "leather",
+        "paper",
+        "cardboard",
+        "foam",
+        "epe",
+        "eva",
+        "pcb",
+        "pcba",
+        "fr4",
+        "battery",
+        "lithium",
+        "li_ion",
+        "composite",
+        "carbon_fiber",
+        "carbon_fibre",
+        "fiberglass",
+        "fibreglass",
+        "resin",
+        "epoxy",
+        "acrylic",
+        "pmma",
+        "ptfe",
+        "teflon",
+        "pet",
+        "petg",
+        "pbt",
+        "peek",
+        "other_non_metal",
+    }
+)
+_NON_METAL_TOKENS = frozenset(
+    {
+        "non",
+        "metal",
+        "nonmetal",
+        "plastic",
+        "polymer",
+        "abs",
+        "pc",
+        "polycarbonate",
+        "pp",
+        "polypropylene",
+        "pe",
+        "polyethylene",
+        "hdpe",
+        "ldpe",
+        "pvc",
+        "nylon",
+        "pa6",
+        "pa66",
+        "pa12",
+        "gf30",
+        "gf",
+        "pom",
+        "acetal",
+        "delrin",
+        "tpu",
+        "tpe",
+        "silicone",
+        "rubber",
+        "epdm",
+        "neoprene",
+        "wood",
+        "bamboo",
+        "glass",
+        "ceramic",
+        "porcelain",
+        "fabric",
+        "textile",
+        "cotton",
+        "polyester",
+        "leather",
+        "paper",
+        "cardboard",
+        "foam",
+        "epe",
+        "eva",
+        "pcb",
+        "pcba",
+        "fr4",
+        "battery",
+        "lithium",
+        "li",
+        "ion",
+        "composite",
+        "carbon",
+        "fiber",
+        "fibre",
+        "fiberglass",
+        "fibreglass",
+        "resin",
+        "epoxy",
+        "acrylic",
+        "pmma",
+        "ptfe",
+        "teflon",
+        "pet",
+        "petg",
+        "pbt",
+        "peek",
+        "other",
+    }
+)
+
+
 def _normalize_material(raw: str) -> str:
-    m = (raw or "non_metal").strip().lower().replace("-", "_").replace(" ", "_")
-    if m in ("steel", "stainless_steel", "carbon_steel", "iron", "iron_steel", "ss304", "ss316"):
+    m = re.sub(r"[\s\-/]+", "_", (raw or "").strip().lower()).strip("_")
+    if not m:
+        raise ValueError(
+            "Component material_type is missing or empty (fail-closed); specify an explicit metal or non-metal material."
+        )
+    tokens = set(m.split("_"))
+    if any(sub in m for sub in _STEEL_SUBSTRINGS) or "iron" in tokens:
         return "steel"
-    if m in ("aluminum", "aluminium", "al", "al6061", "al6063", "al7075", "adc12"):
+    if any(sub in m for sub in _ALUMINUM_SUBSTRINGS) or "al" in tokens:
         return "aluminum"
-    if m in ("copper", "cu", "brass", "bronze", "copper_alloy"):
+    if any(sub in m for sub in _COPPER_SUBSTRINGS) or m.startswith("cu_") or "cu" in tokens:
         return "copper"
-    if m in ("other_metal", "zinc", "titanium", "magnesium", "nickel", "tin", "gold", "silver"):
+    if m in _OTHER_METAL_TOKENS or tokens.intersection(_OTHER_METAL_TOKENS):
         return "other_metal"
-    return "non_metal"
+    if m in _NON_METAL_EXACT or (tokens and tokens.issubset(_NON_METAL_TOKENS) and tokens != {"metal"} and tokens != {"other"}):
+        return "non_metal"
+    raise ValueError(
+        f"Unrecognized component material {raw!r} (fail-closed): cannot safely classify as non-metal. "
+        f"Specify steel/aluminum/copper, another explicit metal, or an explicit non-metal material."
+    )
 
 
 def _is_non_device_component(comp: Dict[str, Any]) -> bool:
     if comp.get("is_packaging") is True or comp.get("is_accessory") is True:
         return True
-    role = str(comp.get("component_role") or comp.get("role") or "device").strip().lower()
-    role = role.replace("-", "_").replace(" ", "_")
+    raw_role = comp.get("component_role")
+    if raw_role is None or str(raw_role).strip() == "":
+        raw_role = comp.get("role")
+    role = str(raw_role or "").strip().lower().replace("-", "_").replace(" ", "_")
     if role in NON_DEVICE_ROLES:
         return True
+    if role in ("device", "product", "main", "component", "core", "housing", "part"):
+        return False
     name = str(comp.get("name") or comp.get("part_name") or "").strip().lower()
     for token in ("packaging", "retail box", "gift box", "carton", "polybag", "user manual", "foam insert"):
         if token in name:
@@ -169,7 +518,7 @@ def calculate_section232_sku(
     *,
     sku: str,
     product_name: str = "",
-    wco_hs6: str = "851822",
+    wco_hs6: str = "",
     components: Optional[List[Dict[str, Any]]] = None,
     steel_g: Optional[float | str | Decimal] = None,
     aluminum_g: Optional[float | str | Decimal] = None,
@@ -179,6 +528,8 @@ def calculate_section232_sku(
     packaging_g: Optional[float | str | Decimal] = None,
     accessory_g: Optional[float | str | Decimal] = None,
     applicable_metals: Optional[Sequence[str] | str] = None,
+    aluminum_smelt_cast_country: Optional[str] = None,
+    non_russian_aluminum_attested: Optional[bool | str] = None,
     customs_value_usd: float | str | Decimal = 0,
     section232_rate_pct: float | str | Decimal = 25,
     target_ratio_pct: float | str | Decimal = 14.5,
@@ -187,6 +538,10 @@ def calculate_section232_sku(
     """Evaluate a single SKU against Section 232 Proclamation 11021 (9903.82.03 <15.0%)."""
     hs6, chapter, truncated_hs = normalize_wco_hs6(str(wco_hs6))
     app_metals, app_metals_source = _parse_applicable_metals(applicable_metals, hs6)
+    al_origin, al_origin_status = _classify_aluminum_origin(aluminum_smelt_cast_country)
+    al_attested = _parse_optional_bool(non_russian_aluminum_attested, field_name="non_russian_aluminum_attested")
+    is_russian_aluminum = al_origin_status == "russian"
+    has_recognized_non_russian_origin = al_origin_status == "valid_non_russian"
 
     weights = {
         "steel": ZERO,
@@ -233,7 +588,7 @@ def calculate_section232_sku(
                     }
                 )
             else:
-                mat = _normalize_material(str(comp.get("material_type") or comp.get("material") or "non_metal"))
+                mat = _normalize_material(str(comp.get("material_type") or comp.get("material") or ""))
                 weights[mat] += line_g
     else:
         weights["steel"] = _dec(steel_g, field_name="steel_g")
@@ -261,7 +616,11 @@ def calculate_section232_sku(
 
     # Exact ratio in percentage using Decimal (no binary float rounding error at 15.00%)
     exact_ratio_pct = (applicable_metal_g * HUNDRED) / device_net_weight_g
+    weight_threshold_met_under_15pct = bool(exact_ratio_pct < THRESHOLD_PCT)
     is_base_metal_chapter = chapter in BASE_METAL_EXCLUDED_CHAPTERS
+    verified_reference_scope = bool(
+        is_base_metal_chapter or (hs6 in ANNEX_IV_HS6_REFERENCE and has_minimum_hs_digits(str(wco_hs6)))
+    )
 
     # Packaging dilution anti-cheat check
     if excluded_non_device_g > ZERO:
@@ -278,8 +637,18 @@ def calculate_section232_sku(
             )
         anti_cheat_warnings.append(msg)
 
+    # CBP Russian aluminum smelt/cast exclusion check (whenever device contains >0 g aluminum)
+    has_aluminum = weights["aluminum"] > ZERO
+    if has_aluminum and is_russian_aluminum:
+        anti_cheat_warnings.append(
+            f"RUSSIAN_ALUMINUM_EXCLUDED_FROM_9903_82_03: Device contains {_q4(weights['aluminum'])} g of "
+            f"aluminum with smelt/cast origin '{al_origin}'. Russian-origin aluminum is excluded from "
+            f"the Proclamation 11021 9903.82.03 safe harbor."
+        )
+
     # Exemption decision logic
     if is_base_metal_chapter:
+        scope_status = "INELIGIBLE_BASE_METAL_CHAPTER"
         status = "INELIGIBLE_BASE_METAL_CHAPTER"
         exempt_9903_82_03 = False
         suggested_ch99_ref = "INELIGIBLE_CH72_73_74_76"
@@ -287,29 +656,101 @@ def calculate_section232_sku(
             f"WCO HS chapter {chapter} (Chapters 72/73/74/76 base metals & articles) is "
             f"statutorily excluded from the 9903.82.03 <15.0% safe harbor under Proclamation 11021."
         )
-    elif applicable_metal_g == ZERO:
+    elif not verified_reference_scope:
+        scope_status = "UNVERIFIED_SCOPE_WEIGHT_MODEL_ONLY"
+        exempt_9903_82_03 = False
+        suggested_ch99_ref = "UNVERIFIED_SCOPE — VERIFY ANNEX IV INCLUSION BEFORE CLAIMING 9903.82.03/9903.82.01"
+        anti_cheat_warnings.append(
+            f"UNVERIFIED_ANNEX_IV_SCOPE: WCO HS6 '{hs6}' is not in the built-in Annex IV reference table; "
+            f"weight ratio ({_q4(exact_ratio_pct)}%) is modeled for engineering reference only and does NOT "
+            f"establish Chapter 99 exemption eligibility without verifying Annex IV inclusion with a licensed customs broker."
+        )
+        if applicable_metal_g == ZERO and total_annex_iv_metal_g > ZERO:
+            anti_cheat_warnings.append(
+                f"OTHER_ANNEX_IV_METAL_PRESENT: Device contains {_q2(total_annex_iv_metal_g)} g of "
+                f"steel/aluminum/copper outside the selected applicable_metals subset ({', '.join(app_metals)}); "
+                f"9903.82.01 (zero covered metal) is not recommended while other covered Annex IV metals are present. "
+                f"Confirm Proclamation 11021/11032 Annex IV scope with a licensed customs broker."
+            )
+        if exact_ratio_pct >= THRESHOLD_PCT:
+            status = "FAIL_EXCEEDS_15PCT_THRESHOLD"
+            decision_reason = (
+                f"Device-only modeled metal ratio {_q4(exact_ratio_pct)}% is >= 15.00% AND WCO HS6 '{hs6}' "
+                f"is outside the built-in Annex IV reference table; cannot claim 9903.82.03 safe harbor."
+            )
+        else:
+            status = "INDETERMINATE_UNVERIFIED_ANNEX_IV_SCOPE"
+            decision_reason = (
+                f"Device-only modeled metal ratio {_q4(exact_ratio_pct)}% is < 15.00%, but WCO HS6 '{hs6}' "
+                f"is not in the built-in Annex IV reference scope table. Verify Proclamation 11021 Annex IV "
+                f"inclusion with a licensed customs broker before claiming 9903.82.03 or 9903.82.01."
+            )
+    elif applicable_metal_g == ZERO and total_annex_iv_metal_g == ZERO:
+        scope_status = "REFERENCE_ANNEX_IV_MODEL"
         status = "PASS_ZERO_APPLICABLE_METAL"
         exempt_9903_82_03 = True
         suggested_ch99_ref = "9903.82.01"
         decision_reason = (
-            "0.00% applicable Annex IV metal by device-only net weight; reference 9903.82.01 "
-            "(0% applicable metal) for broker verification."
+            "0.00% steel, aluminum, and copper by device-only net weight; reference 9903.82.01 "
+            "(0% covered metal) for broker verification."
         )
-        if total_annex_iv_metal_g > ZERO:
+    elif exact_ratio_pct < THRESHOLD_PCT:
+        scope_status = "REFERENCE_ANNEX_IV_MODEL"
+        if has_aluminum and is_russian_aluminum:
+            status = "INELIGIBLE_RUSSIAN_ALUMINUM_EXCLUSION"
+            exempt_9903_82_03 = False
+            suggested_ch99_ref = "INELIGIBLE_RUSSIAN_ALUMINUM_EXCLUSION"
+            decision_reason = (
+                f"Device-only applicable metal ratio {_q4(exact_ratio_pct)}% is < 15.00%, but device contains "
+                f"{_q4(weights['aluminum'])} g of aluminum with Russian smelt/cast origin ('{al_origin}'); "
+                f"ineligible for 9903.82.03 safe harbor under CBP Russian aluminum exclusion rules."
+            )
+        elif has_aluminum and not has_recognized_non_russian_origin and al_attested is not True:
+            status = "INDETERMINATE_ALUMINUM_SMELT_CAST_REQUIRED"
+            exempt_9903_82_03 = False
+            suggested_ch99_ref = (
+                "INDETERMINATE — ATTEST NON-RUSSIAN ALUMINUM SMELT & CAST COUNTRY BEFORE CLAIMING 9903.82.03"
+            )
+            if al_origin_status == "unrecognized":
+                decision_reason = (
+                    f"Device-only applicable metal ratio {_q4(exact_ratio_pct)}% is < 15.00%, but "
+                    f"aluminum_smelt_cast_country '{al_origin}' is not a recognized non-Russian ISO country code "
+                    f"or country name. Provide a valid non-Russian country code/name or explicit "
+                    f"non_russian_aluminum_attested=True before claiming 9903.82.03."
+                )
+                anti_cheat_warnings.append(
+                    f"MISSING_ALUMINUM_SMELT_CAST_ORIGIN: Unrecognized aluminum_smelt_cast_country '{al_origin}' "
+                    f"is not a valid non-Russian ISO country code or country name; CBP requires verified non-Russian "
+                    f"aluminum smelt & cast origin before claiming 9903.82.03."
+                )
+            else:
+                decision_reason = (
+                    f"Device-only applicable metal ratio {_q4(exact_ratio_pct)}% is < 15.00%, but device contains "
+                    f"{_q4(weights['aluminum'])} g of aluminum without an attested non-Russian smelt & cast country. "
+                    f"Provide aluminum_smelt_cast_country or non_russian_aluminum_attested=True before claiming 9903.82.03."
+                )
+                anti_cheat_warnings.append(
+                    "MISSING_ALUMINUM_SMELT_CAST_ORIGIN: Device contains >0 g aluminum without "
+                    "aluminum_smelt_cast_country or non_russian_aluminum_attested=True; CBP requires non-Russian "
+                    "aluminum smelt & cast origin verification before claiming 9903.82.03."
+                )
+        else:
+            status = "PASS_9903_82_03_SAFE_HARBOR"
+            exempt_9903_82_03 = True
+            suggested_ch99_ref = "9903.82.03"
+            decision_reason = (
+                f"Device-only applicable metal ratio {_q4(exact_ratio_pct)}% is strictly < 15.00% "
+                f"outside Chapters 72/73/74/76; qualifies for 9903.82.03 engineering safe harbor."
+            )
+        if applicable_metal_g == ZERO and total_annex_iv_metal_g > ZERO:
             anti_cheat_warnings.append(
                 f"OTHER_ANNEX_IV_METAL_PRESENT: Device contains {_q2(total_annex_iv_metal_g)} g of "
-                f"steel/aluminum/copper outside the selected applicable_metals subset ({', '.join(app_metals)}). "
+                f"steel/aluminum/copper outside the selected applicable_metals subset ({', '.join(app_metals)}); "
+                f"9903.82.01 (zero covered metal) is not recommended while other covered Annex IV metals are present. "
                 f"Confirm Proclamation 11021/11032 Annex IV scope with a licensed customs broker."
             )
-    elif exact_ratio_pct < THRESHOLD_PCT:
-        status = "PASS_9903_82_03_SAFE_HARBOR"
-        exempt_9903_82_03 = True
-        suggested_ch99_ref = "9903.82.03"
-        decision_reason = (
-            f"Device-only applicable metal ratio {_q4(exact_ratio_pct)}% is strictly < 15.00% "
-            f"outside Chapters 72/73/74/76; qualifies for 9903.82.03 engineering safe harbor."
-        )
     else:
+        scope_status = "REFERENCE_ANNEX_IV_MODEL"
         status = "FAIL_EXCEEDS_15PCT_THRESHOLD"
         exempt_9903_82_03 = False
         suggested_ch99_ref = "SECTION_232_FULL_VALUE_EXPOSURE"
@@ -351,16 +792,49 @@ def calculate_section232_sku(
             "savings_per_unit_usd": 0.0,
             "savings_per_1000_units_usd": 0.0,
         }
-    elif exempt_9903_82_03:
-        headroom_pct = THRESHOLD_PCT - exact_ratio_pct
-        # Max extra metal grams before hitting 15%: (M + x)/(W + x) = 0.15 => x = (0.15W - M)/0.85
-        r_lim = THRESHOLD_PCT / HUNDRED
-        headroom_metal_g = ((r_lim * device_net_weight_g) - applicable_metal_g) / (Decimal("1") - r_lim)
+    elif has_aluminum and is_russian_aluminum:
         simulator = {
             "applicable": False,
             "pure_removal_feasible": False,
             "polymer_sub_feasible": False,
-            "reason": "Already strictly below 15.00% threshold; no weight reduction needed.",
+            "reason": (
+                f"Russian-origin aluminum (smelt/cast '{al_origin}') is excluded from 9903.82.03; "
+                f"weight reduction alone cannot qualify while Russian aluminum remains in the BOM."
+            ),
+            "target_ratio_pct": _q2(target_pct),
+            "pure_metal_removal_g": 0.0,
+            "polymer_sub_metal_to_replace_g": 0.0,
+            "polymer_sub_added_polymer_g": 0.0,
+            "polymer_sub_net_weight_delta_g": 0.0,
+            "savings_per_unit_usd": 0.0,
+            "savings_per_1000_units_usd": 0.0,
+        }
+    elif (
+        exempt_9903_82_03
+        or status == "INDETERMINATE_ALUMINUM_SMELT_CAST_REQUIRED"
+        or (not verified_reference_scope and weight_threshold_met_under_15pct)
+    ):
+        headroom_pct = THRESHOLD_PCT - exact_ratio_pct
+        # Max extra metal grams before hitting 15%: (M + x)/(W + x) = 0.15 => x = (0.15W - M)/0.85
+        r_lim = THRESHOLD_PCT / HUNDRED
+        headroom_metal_g = ((r_lim * device_net_weight_g) - applicable_metal_g) / (Decimal("1") - r_lim)
+        if status == "INDETERMINATE_ALUMINUM_SMELT_CAST_REQUIRED":
+            sim_reason = (
+                "Weight ratio is below 15.00%, but non-Russian aluminum smelt & cast country must be attested "
+                "before claiming 9903.82.03."
+            )
+        elif verified_reference_scope:
+            sim_reason = "Already strictly below 15.00% threshold; no weight reduction needed."
+        else:
+            sim_reason = (
+                "Weight ratio is below 15.00%, but HS6 Annex IV scope is unverified — confirm tariff-note "
+                "inclusion with a licensed customs broker."
+            )
+        simulator = {
+            "applicable": False,
+            "pure_removal_feasible": False,
+            "polymer_sub_feasible": False,
+            "reason": sim_reason,
             "target_ratio_pct": _q2(target_pct),
             "safety_margin_pct": _q4(headroom_pct),
             "metal_weight_headroom_g": _q4(max(ZERO, headroom_metal_g)),
@@ -463,6 +937,8 @@ def calculate_section232_sku(
         "base_metal_chapter_excluded": is_base_metal_chapter,
         "applicable_metals": list(app_metals),
         "applicable_metals_source": app_metals_source,
+        "aluminum_smelt_cast_country": al_origin or None,
+        "non_russian_aluminum_attested": bool(al_attested) if al_attested is not None else None,
         "weights_g": {
             "steel_g": _q4(weights["steel"]),
             "aluminum_g": _q4(weights["aluminum"]),
@@ -477,9 +953,13 @@ def calculate_section232_sku(
         "excluded_non_device_items": excluded_items,
         "metal_weight_ratio_pct": _q4(exact_ratio_pct),
         "threshold_pct": float(THRESHOLD_PCT),
+        "weight_threshold_met_under_15pct": weight_threshold_met_under_15pct,
+        "verified_reference_scope": verified_reference_scope,
+        "scope_status": scope_status,
         "exempt_9903_82_03": exempt_9903_82_03,
         "status": status,
         "suggested_ch99_reference": suggested_ch99_ref,
+        "recommended_ch99_reference": suggested_ch99_ref,
         "decision_reason": decision_reason,
         "duty_exposure": {
             "customs_value_usd": _q2(cv_usd),
@@ -498,7 +978,7 @@ def audit_single_bom_response(payload: Dict[str, Any]) -> Dict[str, Any]:
     result = calculate_section232_sku(
         sku=str(payload.get("sku") or "SKU-001"),
         product_name=str(payload.get("product_name") or ""),
-        wco_hs6=str(payload.get("wco_hs6") or payload.get("hs6") or "851822"),
+        wco_hs6=str(payload.get("wco_hs6") or payload.get("hs6") or ""),
         components=payload.get("components"),
         steel_g=payload.get("steel_g"),
         aluminum_g=payload.get("aluminum_g"),
@@ -508,6 +988,12 @@ def audit_single_bom_response(payload: Dict[str, Any]) -> Dict[str, Any]:
         packaging_g=payload.get("packaging_g"),
         accessory_g=payload.get("accessory_g"),
         applicable_metals=payload.get("applicable_metals"),
+        aluminum_smelt_cast_country=(
+            payload.get("aluminum_smelt_cast_country")
+            or payload.get("al_smelt_cast_country")
+            or payload.get("smelt_cast_country")
+        ),
+        non_russian_aluminum_attested=payload.get("non_russian_aluminum_attested"),
         customs_value_usd=payload.get("customs_value_usd", 0),
         section232_rate_pct=payload.get("section232_rate_pct", 25),
         target_ratio_pct=payload.get("target_ratio_pct", 14.5),
@@ -601,7 +1087,7 @@ def audit_batch_bom_csv(
     Returns structured JSON summary, per-SKU results, CSMS rows, downloadable CSV text,
     and deterministic SHA-256 input/output reproducibility fingerprints.
     """
-    normalized_csv = csv_text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    normalized_csv = csv_text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n").strip()
     if not normalized_csv:
         raise ValueError("CSV input is empty.")
 
@@ -609,8 +1095,13 @@ def audit_batch_bom_csv(
     reader = csv.DictReader(io.StringIO(normalized_csv))
     if not reader.fieldnames:
         raise ValueError("CSV header row is missing.")
+    _validate_s232_csv_headers(reader.fieldnames)
 
-    headers = {h.strip().lower() for h in reader.fieldnames if h}
+    headers = {
+        S232_CSV_HEADER_ALIASES.get(h.strip().lower(), h.strip().lower())
+        for h in reader.fieldnames
+        if h and h.strip()
+    }
     is_component_level = "material_type" in headers and "weight_g" in headers
 
     results: List[Dict[str, Any]] = []
@@ -618,11 +1109,24 @@ def audit_batch_bom_csv(
     if is_component_level:
         grouped: Dict[str, Dict[str, Any]] = {}
         order_keys: List[str] = []
-        for raw_row in reader:
-            row = {k.strip().lower(): (v.strip() if isinstance(v, str) else v) for k, v in raw_row.items() if k}
+        for row_num, raw_row in enumerate(reader, start=2):
+            has_any_data = any(
+                (any(str(x).strip() for x in v) if isinstance(v, list) else bool(str(v).strip()))
+                for v in raw_row.values()
+                if v is not None
+            )
+            if not has_any_data:
+                continue
+            row = {
+                S232_CSV_HEADER_ALIASES.get(k.strip().lower(), k.strip().lower()): (
+                    v.strip() if isinstance(v, str) else v
+                )
+                for k, v in raw_row.items()
+                if k and k.strip()
+            }
             sku = row.get("sku")
             if not sku:
-                continue
+                raise ValueError(f"Row {row_num} has populated data but missing 'sku' (fail-closed).")
             if sku not in grouped:
                 order_keys.append(sku)
                 grouped[sku] = {
@@ -632,27 +1136,95 @@ def audit_batch_bom_csv(
                     "customs_value_usd": row.get("customs_value_usd") or "",
                     "section232_rate_pct": row.get("section232_rate_pct") or "",
                     "applicable_metals": row.get("applicable_metals") or None,
+                    "aluminum_smelt_cast_country": row.get("aluminum_smelt_cast_country") or "",
+                    "non_russian_aluminum_attested": row.get("non_russian_aluminum_attested") or "",
                     "components": [],
                 }
             else:
                 g = grouped[sku]
                 if not g["product_name"] and row.get("product_name"):
                     g["product_name"] = row["product_name"]
-                if not g["wco_hs6"] and (row.get("wco_hs6") or row.get("hs6")):
-                    g["wco_hs6"] = row.get("wco_hs6") or row.get("hs6")
-                if not g["customs_value_usd"] and row.get("customs_value_usd"):
-                    g["customs_value_usd"] = row["customs_value_usd"]
-                if not g["section232_rate_pct"] and row.get("section232_rate_pct"):
-                    g["section232_rate_pct"] = row["section232_rate_pct"]
-                if not g["applicable_metals"] and row.get("applicable_metals"):
-                    g["applicable_metals"] = row["applicable_metals"]
+                row_al_origin = _normalize_smelt_cast_country(row.get("aluminum_smelt_cast_country") or "")
+                if row_al_origin:
+                    existing_al_origin = _normalize_smelt_cast_country(g["aluminum_smelt_cast_country"])
+                    if not existing_al_origin:
+                        g["aluminum_smelt_cast_country"] = row_al_origin
+                    elif row_al_origin != existing_al_origin:
+                        raise ValueError(
+                            f"Conflicting aluminum_smelt_cast_country across component rows for SKU '{sku}': "
+                            f"{existing_al_origin!r} vs {row_al_origin!r} (fail-closed)."
+                        )
+                row_al_att = _parse_optional_bool(
+                    row.get("non_russian_aluminum_attested"),
+                    field_name="non_russian_aluminum_attested",
+                )
+                if row_al_att is not None:
+                    existing_al_att = _parse_optional_bool(
+                        g["non_russian_aluminum_attested"],
+                        field_name="non_russian_aluminum_attested",
+                    )
+                    if existing_al_att is None:
+                        g["non_russian_aluminum_attested"] = row_al_att
+                    elif row_al_att != existing_al_att:
+                        raise ValueError(
+                            f"Conflicting non_russian_aluminum_attested across component rows for SKU '{sku}': "
+                            f"{existing_al_att!r} vs {row_al_att!r} (fail-closed)."
+                        )
+                row_hs6_raw = row.get("wco_hs6") or row.get("hs6") or ""
+                if row_hs6_raw:
+                    if not g["wco_hs6"]:
+                        g["wco_hs6"] = row_hs6_raw
+                    else:
+                        existing_hs6, _, _ = normalize_wco_hs6(str(g["wco_hs6"]))
+                        incoming_hs6, _, _ = normalize_wco_hs6(str(row_hs6_raw))
+                        if incoming_hs6 != existing_hs6:
+                            raise ValueError(
+                                f"Conflicting wco_hs6 values across component rows for SKU '{sku}': "
+                                f"'{g['wco_hs6']}' (normalized '{existing_hs6}') vs "
+                                f"'{row_hs6_raw}' (normalized '{incoming_hs6}') (fail-closed)."
+                            )
+                row_cv = row.get("customs_value_usd") or ""
+                if row_cv:
+                    if not g["customs_value_usd"]:
+                        g["customs_value_usd"] = row_cv
+                    elif _dec(row_cv, field_name="customs_value_usd") != _dec(
+                        g["customs_value_usd"], field_name="customs_value_usd"
+                    ):
+                        raise ValueError(
+                            f"Conflicting customs_value_usd across component rows for SKU '{sku}': "
+                            f"{g['customs_value_usd']!r} vs {row_cv!r} (fail-closed)."
+                        )
+                row_rate = row.get("section232_rate_pct") or ""
+                if row_rate:
+                    if not g["section232_rate_pct"]:
+                        g["section232_rate_pct"] = row_rate
+                    elif _dec(row_rate, field_name="section232_rate_pct") != _dec(
+                        g["section232_rate_pct"], field_name="section232_rate_pct"
+                    ):
+                        raise ValueError(
+                            f"Conflicting section232_rate_pct across component rows for SKU '{sku}': "
+                            f"{g['section232_rate_pct']!r} vs {row_rate!r} (fail-closed)."
+                        )
+                row_app = row.get("applicable_metals") or ""
+                if row_app:
+                    if not g["applicable_metals"]:
+                        g["applicable_metals"] = row_app
+                    else:
+                        ref_hs = normalize_wco_hs6(str(g["wco_hs6"] or ""))[0]
+                        existing_m, _ = _parse_applicable_metals(g["applicable_metals"], ref_hs)
+                        incoming_m, _ = _parse_applicable_metals(row_app, ref_hs)
+                        if set(incoming_m) != set(existing_m):
+                            raise ValueError(
+                                f"Conflicting applicable_metals across component rows for SKU '{sku}': "
+                                f"{g['applicable_metals']!r} vs {row_app!r} (fail-closed)."
+                            )
             grouped[sku]["components"].append(
                 {
                     "name": row.get("part_name") or row.get("component_name") or "part",
-                    "material_type": row.get("material_type") or "non_metal",
+                    "material_type": row.get("material_type") or "",
                     "weight_g": row.get("weight_g") or 0,
                     "quantity": row.get("quantity") or 1,
-                    "component_role": row.get("component_role") or row.get("role") or "device",
+                    "component_role": row.get("component_role") or row.get("role") or "",
                 }
             )
         for sku in order_keys:
@@ -661,9 +1233,15 @@ def audit_batch_bom_csv(
                 calculate_section232_sku(
                     sku=g["sku"],
                     product_name=g["product_name"],
-                    wco_hs6=g["wco_hs6"] or "851822",
+                    wco_hs6=g["wco_hs6"] or "",
                     components=g["components"],
                     applicable_metals=g["applicable_metals"],
+                    aluminum_smelt_cast_country=g["aluminum_smelt_cast_country"] or None,
+                    non_russian_aluminum_attested=(
+                        g["non_russian_aluminum_attested"]
+                        if g["non_russian_aluminum_attested"] != ""
+                        else None
+                    ),
                     customs_value_usd=g["customs_value_usd"] or 0,
                     section232_rate_pct=g["section232_rate_pct"] or default_section232_rate_pct,
                     target_ratio_pct=target_ratio_pct,
@@ -671,16 +1249,29 @@ def audit_batch_bom_csv(
                 )
             )
     else:
-        for raw_row in reader:
-            row = {k.strip().lower(): (v.strip() if isinstance(v, str) else v) for k, v in raw_row.items() if k}
+        for row_num, raw_row in enumerate(reader, start=2):
+            has_any_data = any(
+                (any(str(x).strip() for x in v) if isinstance(v, list) else bool(str(v).strip()))
+                for v in raw_row.values()
+                if v is not None
+            )
+            if not has_any_data:
+                continue
+            row = {
+                S232_CSV_HEADER_ALIASES.get(k.strip().lower(), k.strip().lower()): (
+                    v.strip() if isinstance(v, str) else v
+                )
+                for k, v in raw_row.items()
+                if k and k.strip()
+            }
             sku = row.get("sku")
             if not sku:
-                continue
+                raise ValueError(f"Row {row_num} has populated data but missing 'sku' (fail-closed).")
             results.append(
                 calculate_section232_sku(
                     sku=sku,
                     product_name=row.get("product_name", ""),
-                    wco_hs6=row.get("wco_hs6") or row.get("hs6") or "851822",
+                    wco_hs6=row.get("wco_hs6") or row.get("hs6") or "",
                     steel_g=row.get("steel_g", 0),
                     aluminum_g=row.get("aluminum_g", 0),
                     copper_g=row.get("copper_g", 0),
@@ -689,12 +1280,17 @@ def audit_batch_bom_csv(
                     packaging_g=row.get("packaging_g", 0),
                     accessory_g=row.get("accessory_g", 0),
                     applicable_metals=row.get("applicable_metals") or None,
+                    aluminum_smelt_cast_country=row.get("aluminum_smelt_cast_country") or None,
+                    non_russian_aluminum_attested=row.get("non_russian_aluminum_attested") or None,
                     customs_value_usd=row.get("customs_value_usd") or 0,
                     section232_rate_pct=row.get("section232_rate_pct") or default_section232_rate_pct,
                     target_ratio_pct=target_ratio_pct,
                     polymer_density_ratio=polymer_density_ratio,
                 )
             )
+
+    if not results:
+        raise ValueError("Batch CSV contains zero SKU rows (fail-closed).")
 
     # Aggregate portfolio metrics
     status_counts: Dict[str, int] = defaultdict(int)
@@ -715,6 +1311,9 @@ def audit_batch_bom_csv(
         "pass_zero_metal_9903_82_01_count": status_counts["PASS_ZERO_APPLICABLE_METAL"],
         "fail_over_15pct_count": status_counts["FAIL_EXCEEDS_15PCT_THRESHOLD"],
         "ineligible_base_metal_chapter_count": status_counts["INELIGIBLE_BASE_METAL_CHAPTER"],
+        "russian_aluminum_excluded_count": status_counts["INELIGIBLE_RUSSIAN_ALUMINUM_EXCLUSION"],
+        "indeterminate_aluminum_origin_count": status_counts["INDETERMINATE_ALUMINUM_SMELT_CAST_REQUIRED"],
+        "unverified_scope_count": status_counts["INDETERMINATE_UNVERIFIED_ANNEX_IV_SCOPE"],
         "anti_cheat_warning_skus": anti_cheat_flagged,
         "total_estimated_232_exposure_per_1000_units_usd": _q2(total_exposure_per_1000),
         "total_weight_reduction_savings_per_1000_units_usd": _q2(total_recoverable_per_1000),

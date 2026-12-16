@@ -1,6 +1,6 @@
 {
-  "title": "DutyBOM.dev EU 2026 (€3 Duty + €2 UHF) Parcel Consolidation Input",
-  "description": "Read-only deterministic input for EU 2026-07-01 EUR 3 flat duty + 2026-11-01 EUR 2/line Union Handling Fee (UHF) line-consolidation optimization and PID/IOSS validation. Strictly 6-digit WCO HS reference only — NOT licensed customs business (19 CFR § 111.1 / CBP HQ H350722) and NOT legal advice (37 CFR § 11.14).",
+  "title": "DutyBOM.dev EU 2026 (€3 Duty + €2/€0.50 UHF) Parcel Consolidation Input",
+  "description": "Deterministic input for EU 2026-07-01 Council Regulation (EU) 2026/382 EUR 3/item flat duty + 2026-11-01 Commission Delegated Regulation (EU) 2026/2152 Union Handling Fee (EUR 2.00/item Standard Direct-Dispatch default, or EUR 0.50/item for qualifying EU customs warehouse via uhf_regime='customs_warehouse_050eur'), H7/H1 TARIC separation, and PID/IOSS validation (cloud runs incur Apify Pay-Per-Event billing and write derived audit results to your Apify run Dataset; zero mutation of external user systems). Privacy notice (Run Input vs Dataset Output): unlike the hosted web UI (which validates and pseudonymizes IOSS identifiers locally in the browser), your Apify Cloud Run Input receives verbatim whatever ioss_number, pid, or csv_text you submit to Apify, whereas your Apify Run Dataset Output stores only the derived audit report (order_id, consignment_id, sku, wco_hs6_reference, fee totals, ioss_status, and compliance flags — NOT raw ioss_number, raw pid values, or raw submitted CSV). Do NOT put personal emails or customer names in order_id, consignment_id, or sku; submit synthetic format-valid IOSS placeholders (e.g., IM0000000001) or use the offline MIT CLI (python3 cli/dutybom_cli.py eu-uhf) for confidential or raw-IOSS audits. Strictly 6-digit WCO HS reference only — NOT licensed customs business (19 CFR § 111.1 / CBP HQ H350722) and NOT legal advice (37 CFR § 11.14).",
   "type": "object",
   "schemaVersion": 1,
   "properties": {
@@ -10,6 +10,14 @@
       "description": "Choose 'orders_json' to pass structured order line items or 'batch_csv' to pass raw CSV text.",
       "enum": ["orders_json", "batch_csv"],
       "default": "orders_json",
+      "editor": "select"
+    },
+    "uhf_regime": {
+      "title": "EU 2026 UHF Rate Regime",
+      "type": "string",
+      "description": "Commission Delegated Regulation (EU) 2026/2152 Union Handling Fee rate: 'standard_direct_2eur' (EUR 2.00/item Standard Direct-Dispatch default) or 'customs_warehouse_050eur' (EUR 0.50/item when qualifying EU customs-warehousing conditions are met).",
+      "enum": ["standard_direct_2eur", "customs_warehouse_050eur"],
+      "default": "standard_direct_2eur",
       "editor": "select"
     },
     "period_days": {
@@ -24,7 +32,7 @@
     "items": {
       "title": "Order Line Items (JSON Mode)",
       "type": "array",
-      "description": "Array of e-commerce order line objects with order_id, sku, wco_hs6, origin_country, quantity, unit_value_eur, pid, and ioss_number.",
+      "description": "Array of e-commerce order line objects with order_id, optional consignment_id (aliases: parcel_id, shipment_id — required on every item whenever supplied to preserve EUR 150 consignment boundaries), optional declaration_type ('H1' default across all consignments requiring matching 10-digit TARIC codes, or explicit 'H7' for <= EUR 150 HS6-only consolidation), sku, wco_hs6, origin_country, quantity, unit_value_eur, pid, and ioss_number. Cloud privacy note: Apify Cloud Run Input receives whatever items (including ioss_number and pid) you submit, while Apify Run Dataset Output stores only derived audit fields (order_id, consignment_id, sku, wco_hs6_reference, status flags — NOT raw ioss_number or raw pid values; raw IOSS embedded in non-IOSS fields is rejected fail-closed before billing/Dataset write). Do NOT place personal emails or customer names in order_id or consignment_id; use synthetic format-valid IOSS placeholders (e.g., IM0000000001, IM0000000002) or the offline MIT CLI for confidential/raw-IOSS audits.",
       "editor": "json",
       "items": {
         "type": "object"
@@ -33,7 +41,7 @@
     "csv_text": {
       "title": "EU Orders CSV (Batch Mode)",
       "type": "string",
-      "description": "Raw CSV text when mode='batch_csv'.",
+      "description": "CSV text when mode='batch_csv'. Supports optional consignment_id (aliases: parcel_id, shipment_id) and declaration_type ('H1' default across all consignments, or explicit 'H7' for <= EUR 150 only) to preserve EUR 150 consignment and H1 TARIC boundaries; duplicate or alias-colliding headers are rejected. Cloud privacy note: Apify Cloud Run Input receives whatever csv_text you submit, while Apify Run Dataset Output stores only derived audit fields (order_id, consignment_id, sku, wco_hs6_reference, status flags — NOT raw ioss_number, raw pid values, or raw csv_text; raw IOSS embedded in non-IOSS fields is rejected fail-closed before billing/Dataset write). Do NOT place personal emails or customer names in order_id or consignment_id; strip PII and replace raw IOSS values with synthetic format-valid placeholders (e.g., IM0000000001) before submission, or run the offline MIT CLI (python3 cli/dutybom_cli.py eu-uhf) for confidential/raw-IOSS audits.",
       "editor": "textarea"
     }
   }

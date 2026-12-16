@@ -1,8 +1,8 @@
-sku,product_name,wco_hs6,customs_value_usd,section232_rate_pct,steel_g,aluminum_g,copper_g,non_metal_g,packaging_g,accessory_g,applicable_metals
-AUDIO-SAFE-01,Composite Bluetooth Monitor,851822,55.00,25,28,72,20,700,320,40,"steel,aluminum,copper"
-AUDIO-EDGE-1499,Boundary Test Speaker 14.99%,851822,60.00,25,49.9,80,20,850.1,150,0,"steel,aluminum,copper"
-AUDIO-FAIL-1500,Boundary Test Speaker 15.00%,851822,60.00,25,50,80,20,850,450,0,"steel,aluminum,copper"
-CAM-MOUNT-22,Hybrid Aluminum Camera Rig,900691,84.00,25,35,165,0,500,280,20,"steel,aluminum"
-STEEL-BRACKET-73,Stamped Steel Wall Bracket,732690,14.50,50,12,0,0,188,60,0,"steel"
-ALUM-CASE-76,Extruded Aluminum Enclosure,761699,32.00,50,0,14,0,186,50,0,"aluminum"
-PLASTIC-HUB-00,All-Polymer Sensor Pod,847130,38.00,25,0,0,0,240,95,0,"steel,aluminum,copper"
+sku,product_name,wco_hs6,customs_value_usd,section232_rate_pct,steel_g,aluminum_g,copper_g,non_metal_g,packaging_g,accessory_g,applicable_metals,aluminum_smelt_cast_country
+AUDIO-SAFE-01,Composite Bluetooth Monitor,851822,55.00,25,28,72,20,700,320,40,"steel,aluminum,copper",CN
+AUDIO-EDGE-1499,Boundary Test Speaker 14.99%,851822,60.00,25,49.9,80,20,850.1,150,0,"steel,aluminum,copper",CN
+AUDIO-FAIL-1500,Boundary Test Speaker 15.00%,851822,60.00,25,50,80,20,850,450,0,"steel,aluminum,copper",CN
+CAM-MOUNT-22,Hybrid Aluminum Camera Rig,900691,84.00,25,35,165,0,500,280,20,"steel,aluminum",CN
+STEEL-BRACKET-73,Stamped Steel Wall Bracket,732690,14.50,50,12,0,0,188,60,0,"steel",
+ALUM-CASE-76,Extruded Aluminum Enclosure,761699,32.00,50,0,14,0,186,50,0,"aluminum",CN
+PLASTIC-HUB-00,All-Polymer Sensor Pod,847130,38.00,25,0,0,0,240,95,0,"steel,aluminum,copper",

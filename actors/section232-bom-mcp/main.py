@@ -51,15 +51,22 @@ class PPEChargeAdapter:
         self.charge_limit_reached: bool = False
 
     async def charge(self, event_name: str, count: int = 1) -> Dict[str, Any]:
+        requested_count = int(count)
+        actual_charged = requested_count
         limit_reached = False
         if self._actor is not None and hasattr(self._actor, "charge"):
-            charge_res = await self._actor.charge(event_name=event_name, count=count)
+            charge_res = await self._actor.charge(event_name=event_name, count=requested_count)
             limit_reached = bool(getattr(charge_res, "event_charge_limit_reached", False))
+            raw_charged = getattr(charge_res, "charged_count", None)
+            if raw_charged is not None and not isinstance(raw_charged, bool):
+                actual_charged = int(raw_charged)
             if limit_reached:
                 self.charge_limit_reached = True
         entry = {
             "event_name": event_name,
-            "count": int(count),
+            "requested_count": requested_count,
+            "charged_count": actual_charged,
+            "count": actual_charged,
             "mode": "apify_cloud_ppe" if self._actor is not None else "local_dry_run",
             "event_charge_limit_reached": limit_reached,
         }
@@ -75,7 +82,15 @@ async def execute_actor_payload(
     if not isinstance(actor_input, dict):
         raise ValueError("Actor input must be a JSON object.")
 
-    mode = str(actor_input.get("mode") or "single").strip().lower()
+    raw_mode = actor_input.get("mode")
+    if raw_mode is None or raw_mode == "":
+        mode = "single"
+    elif isinstance(raw_mode, str):
+        mode = raw_mode.strip().lower()
+    else:
+        raise ValueError(f"Unsupported mode: {raw_mode!r}. Expected 'single' or 'batch_csv'.")
+    if mode not in ("single", "batch_csv"):
+        raise ValueError(f"Unsupported mode: {raw_mode!r}. Expected 'single' or 'batch_csv'.")
 
     if mode == "batch_csv":
         csv_text = str(actor_input.get("csv_text") or "")
@@ -100,8 +115,9 @@ async def execute_actor_payload(
         )
 
     output["actor_meta"] = {
-        "actor_name": "dutybom-section232-bom-mcp",
-        "mcp_read_only_hint": True,
+        "actor_name": "section232-bom-mcp",
+        "mcp_read_only_hint": False,
+        "cloud_side_effects": ["apify_ppe_charge", "apify_dataset_write"],
         "ppe_charges": charger.ledger,
         "ppe_charge_limit_reached": charger.charge_limit_reached,
     }

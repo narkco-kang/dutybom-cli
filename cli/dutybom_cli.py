@@ -47,6 +47,8 @@ def _cmd_section232(args: argparse.Namespace) -> int:
         "packaging_g": args.packaging_g,
         "accessory_g": args.accessory_g,
         "applicable_metals": args.applicable_metals,
+        "aluminum_smelt_cast_country": args.aluminum_smelt_cast_country,
+        "non_russian_aluminum_attested": (True if args.non_russian_aluminum_attested else None),
         "customs_value_usd": args.customs_value_usd,
         "section232_rate_pct": args.rate_pct,
         "target_ratio_pct": args.target_ratio_pct,
@@ -91,7 +93,11 @@ def _cmd_batch_csv(args: argparse.Namespace) -> int:
 
 def _cmd_eu_uhf(args: argparse.Namespace) -> int:
     csv_text = Path(args.csv).read_text(encoding="utf-8")
-    res = audit_eu2026_csv(csv_text, period_days=args.period_days)
+    res = audit_eu2026_csv(
+        csv_text,
+        period_days=args.period_days,
+        uhf_regime=args.uhf_regime,
+    )
     if args.out_csv:
         Path(args.out_csv).write_text(res["audit_csv"], encoding="utf-8")
     if args.out_json:
@@ -162,6 +168,16 @@ def build_parser() -> argparse.ArgumentParser:
     p232.add_argument("--packaging-g", type=float, default=0.0)
     p232.add_argument("--accessory-g", type=float, default=0.0)
     p232.add_argument("--applicable-metals", default=None, help="Comma-separated subset of steel,aluminum,copper.")
+    p232.add_argument(
+        "--aluminum-smelt-cast-country",
+        default=None,
+        help="ISO country code of aluminum smelt & cast origin (required when aluminum_g > 0; RU/Russia excluded).",
+    )
+    p232.add_argument(
+        "--non-russian-aluminum-attested",
+        action="store_true",
+        help="Explicitly attest aluminum content is non-Russian smelt & cast origin.",
+    )
     p232.add_argument("--customs-value-usd", type=float, default=50.0)
     p232.add_argument("--rate-pct", type=float, default=25.0)
     p232.add_argument("--target-ratio-pct", type=float, default=14.5)
@@ -178,9 +194,15 @@ def build_parser() -> argparse.ArgumentParser:
     pbatch.add_argument("--full-json", action="store_true")
     pbatch.set_defaults(func=_cmd_batch_csv)
 
-    peu = sub.add_parser("eu-uhf", help="Audit EU 2026 EUR 3/item + EUR 2/line UHF parcel consolidation CSV.")
+    peu = sub.add_parser("eu-uhf", help="Audit EU 2026 EUR 3/item + UHF (EUR 2.00 standard / EUR 0.50 customs warehouse) parcel consolidation CSV.")
     peu.add_argument("--csv", required=True, help="Input EU orders CSV path.")
     peu.add_argument("--period-days", type=int, default=30)
+    peu.add_argument(
+        "--uhf-regime",
+        choices=["standard_direct_2eur", "customs_warehouse_050eur"],
+        default="standard_direct_2eur",
+        help="Delegated Reg (EU) 2026/2152 UHF rate: standard_direct_2eur (EUR 2.00/item default) or customs_warehouse_050eur (EUR 0.50/item).",
+    )
     peu.add_argument("--out-csv", default=None)
     peu.add_argument("--out-json", default=None)
     peu.add_argument("--full-json", action="store_true")

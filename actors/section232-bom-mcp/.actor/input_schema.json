@@ -1,6 +1,6 @@
 {
   "title": "DutyBOM.dev Section 232 (9903.82.03) BOM Calculator Input",
-  "description": "Read-only deterministic engineering input for Section 232 Proclamation 11021 <15.0% device-only metal-weight ratio calculation and weight-reduction tax-savings simulation. Accepts either a single BOM JSON object or a multi-SKU CSV string. Strictly 6-digit WCO HS reference only — NOT licensed customs business (19 CFR § 111.1 / CBP HQ H350722) and NOT a legal FTO opinion (37 CFR § 11.14).",
+  "description": "Deterministic engineering input for Section 232 Proclamation 11021 <15.0% device-only metal-weight ratio calculation and weight-reduction tax-savings simulation (cloud runs incur Apify Pay-Per-Event billing and write output to your Apify run Dataset; zero mutation of external user systems). Accepts either a single BOM JSON object or a multi-SKU CSV string. Strictly 6-digit WCO HS reference only — NOT licensed customs business (19 CFR § 111.1 / CBP HQ H350722) and NOT a legal FTO opinion (37 CFR § 11.14).",
   "type": "object",
   "schemaVersion": 1,
   "properties": {
@@ -32,6 +32,19 @@
       "description": "International 6-digit WCO HS reference code (e.g., 851822). Any longer code is truncated to 6 digits; Chapters 72/73/74/76 are statutorily excluded from 9903.82.03.",
       "default": "851822",
       "editor": "textfield"
+    },
+    "aluminum_smelt_cast_country": {
+      "title": "Aluminum Smelt & Cast Country",
+      "type": "string",
+      "description": "ISO country code or name where aluminum content was smelted and cast (e.g., 'US', 'CA', 'CN'). Required whenever aluminum_g > 0 to evaluate CBP Russian aluminum exclusions; Russian origin ('RU'/'Russia') is ineligible for 9903.82.03.",
+      "editor": "textfield"
+    },
+    "non_russian_aluminum_attested": {
+      "title": "Non-Russian Aluminum Attested",
+      "type": "boolean",
+      "description": "Optional explicit attestation that aluminum content is non-Russian smelt & cast origin (ignored if aluminum_smelt_cast_country specifies Russian origin).",
+      "default": false,
+      "editor": "checkbox"
     },
     "customs_value_usd": {
       "title": "Declared Customs Value (USD/unit)",

@@ -125,6 +125,7 @@
     }
     .btn.secondary:hover { border-color: var(--accent); }
     .btn.small { padding: 6px 10px; font-size: 12px; font-weight: 600; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
     .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 12px 0; }
     .kpi {
       background: var(--panel-alt); border: 1px solid var(--border); border-radius: 9px; padding: 11px;
@@ -167,7 +168,7 @@
     <div id="clickwrapBanner" class="clickwrap-banner">
       <div class="clickwrap-text">
         <strong>MANDATORY CLICKWRAP NOTICE (19 CFR § 111.1 / CBP HQ H350722 / 37 CFR § 11.14):</strong>
-        DutyBOM.dev provides <strong>6-digit WCO HS reference</strong> engineering calculations, Section 232 (<code>9903.82.03</code>) weight worksheets, EU 2026 UHF modeling, and CC BY 4.0 public patent SQL only. It is <strong>NOT</strong> licensed customs brokerage, <strong>NOT</strong> official 8/10-digit US CBP HTSUS classification, and <strong>NOT</strong> a legal FTO opinion. <em>You must accept this notice before running calculations or exporting worksheets.</em>
+        DutyBOM.dev provides <strong>6-digit WCO HS reference</strong> engineering calculations, Section 232 (<code>9903.82.03</code>) weight worksheets, EU 2026 UHF modeling, and CC BY 4.0 public patent SQL only. It is <strong>NOT</strong> licensed customs brokerage, <strong>NOT</strong> official 8/10-digit US CBP HTSUS classification, and <strong>NOT</strong> a legal FTO opinion. <em>You must accept this notice before running calculations, exporting worksheets, or proceeding to checkout.</em>
       </div>
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:#fff;font-size:12.5px;">
         <input type="checkbox" id="clickwrapCheck" />
@@ -184,16 +185,16 @@
         </div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <span class="badge">LOCAL ¥0 MVP</span>
+        <span class="badge ok">LIVE WORKBENCH</span>
         <span class="badge ok">WCO 6-DIGIT HS ONLY</span>
-        <span class="badge warn">NO LIVE BILLING</span>
+        <span class="badge">CREEM.IO + APIFY MCP</span>
       </div>
     </div>
 
     <div class="tabs">
       <button class="tab-btn active" data-tab="tab-s232">1. Section 232 (&lt;15%) BOM &amp; Tax-Savings Simulator</button>
       <button class="tab-btn" data-tab="tab-eu">2. EU 2026 (€3 + €2 UHF) Consolidation Optimizer</button>
-      <button class="tab-btn" data-tab="tab-pricing">3. Pricing (Local Preview) &amp; CC BY 4.0 Patent SQL</button>
+      <button class="tab-btn" data-tab="tab-pricing">3. Pricing &amp; CC BY 4.0 Patent SQL</button>
     </div>
 
     <!-- TAB 1: SECTION 232 -->
@@ -202,6 +203,9 @@
         <div class="card col-6">
           <h2>Single SKU Section 232 (9903.82.03) Calculator</h2>
           <p class="sub">Proclamation 11021 (eff. 2026-04-06). Strictly device-only net weight; packaging &amp; accessories are excluded from the denominator; Chapters 72/73/74/76 are ineligible.</p>
+          <div class="alert" style="margin-top:0;margin-bottom:12px;">
+            <strong>Hosted Data-Handling Notice:</strong> Clicking <em>Calculate 9903.82.03 &amp; Savings</em> sends the SKU, product name, HS6 reference, component weights, and customs value to this hosted workbench backend (<code>https://dutybom.yuemishuma.com</code>, fallback <code>dutybom-web.onrender.com</code>) for stateless in-memory calculation. For confidential BOMs or zero-transmission runs, use the <a href="https://github.com/narkco-kang/dutybom-cli" target="_blank" rel="noopener noreferrer" style="color:var(--accent);">offline MIT CLI</a> (<code>python3 cli/dutybom_cli.py section232</code>).
+          </div>
 
           <div class="btn-row" style="margin-top:0;margin-bottom:12px;">
             <button class="btn secondary small" onclick="loadS232Preset('speaker_fail')">Preset: Speaker 20% + Pkg Trap</button>
@@ -216,6 +220,7 @@
             <div class="field full"><label>Product Name</label><input id="s_name" value="Compact Wireless Reference Monitor" /></div>
             <div class="field"><label>Steel Weight (g)</label><input id="s_steel" type="number" step="0.01" value="45" /></div>
             <div class="field"><label>Aluminum Weight (g)</label><input id="s_alum" type="number" step="0.01" value="110" /></div>
+            <div class="field"><label>Aluminum Smelt &amp; Cast Country (if Al &gt; 0)</label><input id="s_al_origin" value="CN" placeholder="e.g. US, CA, CN (RU excluded)" /></div>
             <div class="field"><label>Copper Weight (g)</label><input id="s_copper" type="number" step="0.01" value="25" /></div>
             <div class="field"><label>Non-Metal Device Weight (g)</label><input id="s_nonmetal" type="number" step="0.01" value="720" /></div>
             <div class="field"><label>Packaging Weight (g) [Anti-Cheat Excluded]</label><input id="s_pkg" type="number" step="0.01" value="400" /></div>
@@ -228,7 +233,7 @@
 
           <div class="btn-row">
             <button class="btn" onclick="runSingleS232()">Calculate 9903.82.03 &amp; Savings</button>
-            <button class="btn secondary" onclick="downloadLastJson('s232_single')">Export JSON Worksheet</button>
+            <button id="s232SingleExportJsonBtn" class="btn secondary" onclick="downloadLastJson('s232_single')" disabled>Export JSON Worksheet</button>
           </div>
         </div>
 
@@ -242,15 +247,19 @@
         <div class="card col-12">
           <h2>Batch BOM CSV Auditor (50–1,000+ SKUs)</h2>
           <p class="sub">Upload any multi-SKU BOM CSV or load the built-in sample. Produces deterministic SHA-256 input/output fingerprints and a formula-safe downloadable CSMS-ready CSV worksheet.</p>
-          <div class="btn-row" style="margin-top:0;margin-bottom:10px;">
+          <div class="alert" style="margin-top:0;margin-bottom:10px;">
+            <strong>Hosted Data-Handling Notice:</strong> Clicking <em>Run Batch CSV Audit</em> sends the minimized CSV (calculation columns only — unused columns such as supplier names or private notes are stripped in your browser before upload) to this hosted workbench backend (<code>https://dutybom.yuemishuma.com</code>, fallback <code>dutybom-web.onrender.com</code>) for stateless in-memory calculation. For confidential BOMs or zero-transmission runs, use the offline MIT CLI (<code>python3 cli/dutybom_cli.py batch-csv</code>).
+          </div>
+          <div class="btn-row" style="margin-top:0;margin-bottom:10px;align-items:center;">
             <button class="btn secondary small" onclick="loadSampleS232Csv()">Load Sample 7-SKU BOM CSV</button>
             <input type="file" id="s232CsvFile" accept=".csv,text/csv" onchange="handleCsvUpload(event, 's232CsvInput')" />
+            <span id="s232SourceBadge" class="badge">Source: Manual input</span>
           </div>
           <textarea id="s232CsvInput" placeholder="Paste BOM CSV here..."></textarea>
           <div class="btn-row">
-            <button class="btn" onclick="runBatchS232()">Run Batch CSV Audit</button>
-            <button class="btn secondary" onclick="downloadLastCsv('s232_batch')">Download Audit CSV</button>
-            <button class="btn secondary" onclick="downloadLastJson('s232_batch')">Download Full JSON</button>
+            <button id="s232RunBtn" class="btn" onclick="runBatchS232()">Run Batch CSV Audit</button>
+            <button id="s232ExportCsvBtn" class="btn secondary" onclick="downloadLastCsv('s232_batch')" disabled>Download Audit CSV</button>
+            <button id="s232ExportJsonBtn" class="btn secondary" onclick="downloadLastJson('s232_batch')" disabled>Download Full JSON</button>
           </div>
           <div id="s232BatchOut" style="margin-top:12px;"></div>
         </div>
@@ -261,20 +270,30 @@
     <section id="tab-eu" class="tab-panel">
       <div class="grid">
         <div class="card col-12">
-          <h2>EU 2026 (€3/item Flat Duty + €2/line UHF) Parcel Consolidation Optimizer</h2>
-          <p class="sub">Models 2026-07-01 Council Reg (EU) 2026/382 (€3 flat duty on consignments &le; €150) + 2026-11-01 €2/line Union Handling Fee (UHF) + mandatory PID &amp; IOSS completeness checks.</p>
+          <h2>EU 2026 (€3/item Flat Duty + €2.00/€0.50 UHF) Parcel Consolidation Optimizer</h2>
+          <p class="sub">Models 2026-07-01 Council Reg (EU) 2026/382 (€3/item transitional flat duty on eligible &le; €150 consignments) + 2026-11-01 Commission Delegated Reg (EU) 2026/2152 Union Handling Fee (<strong>Standard Direct-Dispatch €2.00/item default</strong>, or <strong>€0.50/item</strong> for qualifying EU customs warehouse) + H7/H1 TARIC separation (omitted <code>declaration_type</code> defaults to <code>H1</code>; set <code>declaration_type=H7</code> for &le; €150 HS6-only grouping) &amp; PID/IOSS checks.</p>
+          <div class="alert" style="margin-top:0;margin-bottom:10px;">
+            <strong>Hosted Data-Handling Notice:</strong> Clicking <em>Optimize EU Consolidation &amp; Savings</em> strips unused columns (such as <code>title</code>, <code>product_name</code>, and customer emails) client-side and transmits only the required audit columns &mdash; including <code>order_id</code>, <code>consignment_id</code>, <code>sku</code>, <code>pid</code>, <code>wco_hs6</code>, <code>origin_country</code>, <code>quantity</code>, <code>unit_value_eur</code>, optional <code>declaration_type</code>, and pseudonymized <code>ioss_number</code> &mdash; verbatim to this hosted backend (<code>https://dutybom.yuemishuma.com</code>, fallback <code>dutybom-web.onrender.com</code>) for stateless in-memory processing. <strong>Do NOT place personal emails or customer names inside <code>order_id</code>, <code>consignment_id</code>, <code>sku</code>, or <code>pid</code>.</strong> <strong>IOSS identifiers are validated and pseudonymized locally in your browser before upload</strong> (valid <code>IM##########</code> values are mapped per batch to non-echoing synthetic placeholders and invalid values are replaced with <code>INVALID_IOSS_REDACTED</code> &mdash; no raw IOSS values are transmitted). For raw-IOSS local audits or confidential order exports, run the <a href="https://github.com/narkco-kang/dutybom-cli" target="_blank" rel="noopener noreferrer" style="color:var(--accent);">offline MIT CLI</a> (<code>python3 cli/dutybom_cli.py eu-uhf</code>).
+          </div>
           <div class="btn-row" style="margin-top:0;margin-bottom:10px;align-items:center;">
             <button class="btn secondary small" onclick="loadSampleEuCsv()">Load Sample EU Multi-Variant Orders CSV</button>
             <label style="margin-left:8px;">Period (days):
               <input id="euPeriodDays" type="number" value="7" min="1" max="365" style="width:72px;margin-left:4px;" />
             </label>
+            <label style="margin-left:8px;">UHF Regime:
+              <select id="euUhfRegime" style="margin-left:4px;">
+                <option value="standard_direct_2eur">Standard Direct-Dispatch (€2.00/item default)</option>
+                <option value="customs_warehouse_050eur">Qualifying EU Customs Warehouse (€0.50/item)</option>
+              </select>
+            </label>
             <input type="file" id="euCsvFile" accept=".csv,text/csv" onchange="handleCsvUpload(event, 'euCsvInput')" />
+            <span id="euSourceBadge" class="badge">Source: Manual input</span>
           </div>
           <textarea id="euCsvInput" placeholder="Paste EU orders CSV here..."></textarea>
           <div class="btn-row">
-            <button class="btn" onclick="runEuUhfAudit()">Optimize EU Consolidation &amp; Savings</button>
-            <button class="btn secondary" onclick="downloadLastCsv('eu_batch')">Download EU Audit CSV</button>
-            <button class="btn secondary" onclick="downloadLastJson('eu_batch')">Download Full JSON</button>
+            <button id="euRunBtn" class="btn" onclick="runEuUhfAudit()">Optimize EU Consolidation &amp; Savings</button>
+            <button id="euExportCsvBtn" class="btn secondary" onclick="downloadLastCsv('eu_batch')" disabled>Download EU Audit CSV</button>
+            <button id="euExportJsonBtn" class="btn secondary" onclick="downloadLastJson('eu_batch')" disabled>Download Full JSON</button>
           </div>
           <div id="euBatchOut" style="margin-top:14px;"></div>
         </div>
@@ -283,8 +302,18 @@
 
     <!-- TAB 3: PRICING & PUBLIC PATENT SQL -->
     <section id="tab-pricing" class="tab-panel">
-      <div class="alert" style="margin-top:0;margin-bottom:16px;">
-        <strong>LOCAL PREVIEW — NOT CONNECTED TO LIVE BILLING:</strong> Pricing buttons below simulate Creem.io / Paddle Merchant-of-Record checkout payloads locally only. Zero external network calls, zero live payment accounts, zero spend.
+      <div class="alert ok" style="margin-top:0;margin-bottom:12px;">
+        <strong>HOSTED WORKBENCH &amp; CREEM.IO CHECKOUT:</strong> Single-SKU calculations and the open-source MIT CLI (<code>dutybom-cli</code>) are free forever. Paid high-volume batch packs are processed via <strong>Creem.io</strong> Merchant-of-Record.
+      </div>
+      <div id="checkoutConsentBox" class="clickwrap-banner" style="margin-bottom:16px;">
+        <div class="clickwrap-text">
+          <strong>REQUIRED PER-SESSION CHECKOUT CONSENT (v1.1 — Not auto-saved):</strong>
+          Before opening Creem.io checkout, you must explicitly confirm in this session that paid packs provide <strong>informational 6-digit WCO HS engineering math only</strong> — NOT licensed customs brokerage (<code>19 CFR § 111.1</code> / <code>HQ H350722</code>), NOT 8/10-digit CBP entry filing, and NOT legal/FTO advice (<code>37 CFR § 11.14</code>).
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:#fff;font-size:12.5px;">
+          <input type="checkbox" id="checkoutConsentCheck" />
+          I explicitly consent to proceed to Creem.io checkout
+        </label>
       </div>
       <div class="grid">
         <div class="price-card col-4">
@@ -295,11 +324,11 @@
             <ul class="clean">
               <li>Single-SKU Section 232 <code>9903.82.03</code> &lt;15% calculator</li>
               <li>Packaging dilution anti-cheat &amp; Ch. 72/73/74/76 guard</li>
-              <li>First 5 SKUs batch preview + MIT CLI (<code>dutybom_cli.py</code>)</li>
+              <li>Sample batch preview + MIT CLI (<code>dutybom_cli.py</code>)</li>
               <li>CC BY 4.0 BigQuery USRE SQL builder (zero scraping)</li>
             </ul>
           </div>
-          <button class="btn secondary" onclick="simulateCheckout('free_mit', '$0')">Active Locally</button>
+          <a class="btn secondary" style="text-align:center;text-decoration:none;" href="https://github.com/narkco-kang/dutybom-cli" target="_blank" rel="noopener noreferrer">Open MIT Repo on GitHub</a>
         </div>
 
         <div class="price-card featured col-4">
@@ -314,25 +343,32 @@
               <li>SHA-256 deterministic audit fingerprint</li>
             </ul>
           </div>
-          <button class="btn" onclick="simulateCheckout('creem_batch_49', '$49 via Creem.io MoR')">Preview Creem.io Checkout ($49)</button>
+          <button class="btn" onclick="openCreemCheckout('creem_batch_49', '$49 Batch BOM & EU Audit Pack (500 SKUs)')">Continue to Creem.io Checkout ($49)</button>
         </div>
 
         <div class="price-card col-4">
           <div>
             <span class="badge warn">SCALE / APIFY MCP AGENTS</span>
-            <h2 style="margin-top:10px;">Pro Catalog &amp; MCP Actors</h2>
-            <div class="price">$149 <span>/ batch (2,000 SKUs) or PPE</span></div>
+            <h2 style="margin-top:10px;">Pro Catalog &amp; MCP Audit Pack</h2>
+            <div class="price">$149 <span>/ batch (2,000 SKUs)</span></div>
             <ul class="clean">
-              <li>Up to 2,000 SKUs per CSV audit + priority Federal Register delta alerts</li>
-              <li>Pay-Per-Event Apify Store + MCP Actors (<code>$0.02–$0.25/event</code>)</li>
-              <li>B2B invoicing via Paddle MoR (VAT/GST handled)</li>
+              <li>Up to 2,000 SKUs per CSV audit + Federal Register delta windows</li>
+              <li>Pay-Per-Event Apify Store &amp; MCP Actors (<code>$0.02–$0.25/event</code>)</li>
+              <li>Global Merchant-of-Record checkout via Creem.io (VAT/GST handled)</li>
               <li>100% deterministic Python core (zero LLM hallucination)</li>
             </ul>
           </div>
-          <button class="btn secondary" onclick="simulateCheckout('paddle_pro_149', '$149 via Paddle MoR')">Preview Paddle Checkout ($149)</button>
+          <button class="btn" onclick="openCreemCheckout('creem_pro_149', '$149 Pro Catalog & MCP Audit Pack (2,000 SKUs)')">Continue to Creem.io Checkout ($149)</button>
         </div>
 
         <div class="card col-12" id="checkoutPreviewBox" style="display:none;"></div>
+
+        <div class="card col-12">
+          <h2>AI Agent MCP Endpoints (Apify Streamable HTTP — <code>readOnlyHint: false</code>, <code>idempotentHint: false</code>)</h2>
+          <p class="sub">Connect Claude Desktop, Cursor, n8n, or custom procurement agents to deterministic DutyBOM calculators (6-digit WCO HS reference only). <strong>Side-Effect Disclosure:</strong> No mutation of your external systems; each cloud Apify run triggers a new Pay-Per-Event billing charge (<code>$0.02–$0.25/event</code>) and writes output records to a new Apify run Dataset without deduplication.</p>
+          <pre>Section 232 (&lt;15%) BOM MCP:   https://mcp.apify.com/?actors=dutybom/section232-bom-mcp
+EU 2026 (€3+€2 UHF) MCP:      https://mcp.apify.com/?actors=dutybom/eu2026-uhf-auditor-mcp</pre>
+        </div>
 
         <div class="card col-12">
           <h2>CC BY 4.0 BigQuery Public Patent Family &amp; USRE SQL Generator (Zero Scraping)</h2>
@@ -357,6 +393,99 @@
 
   <script>
     const STATE = { s232_single: null, s232_batch: null, eu_batch: null };
+    const SINGLE_S232_FIELD_IDS = [
+      "s_sku", "s_hs6", "s_name", "s_steel", "s_alum", "s_al_origin", "s_copper",
+      "s_nonmetal", "s_pkg", "s_acc", "s_cv", "s_rate", "s_target", "s_kpoly"
+    ];
+    let s232SingleRunSeq = 0;
+    let s232SingleBoundInput = null;
+    let s232RunSeq = 0;
+    let euRunSeq = 0;
+    let s232BoundInput = null;
+    let euBoundInput = null;
+    let s232FileLoading = false;
+    let euFileLoading = false;
+    let s232FileLoadSeq = 0;
+    let euFileLoadSeq = 0;
+
+    function getSingleS232Snapshot() {
+      const snap = {};
+      for (const id of SINGLE_S232_FIELD_IDS) {
+        const el = document.getElementById(id);
+        snap[id] = el ? el.value : "";
+      }
+      return JSON.stringify(snap);
+    }
+
+    function isSingleStateFresh() {
+      return Boolean(
+        STATE.s232_single &&
+        s232SingleBoundInput !== null &&
+        s232SingleBoundInput === getSingleS232Snapshot()
+      );
+    }
+
+    function syncSingleExportButton() {
+      const btn = document.getElementById("s232SingleExportJsonBtn");
+      if (btn) btn.disabled = !isSingleStateFresh();
+    }
+
+    function invalidateS232Single() {
+      s232SingleRunSeq += 1;
+      STATE.s232_single = null;
+      s232SingleBoundInput = null;
+      syncSingleExportButton();
+      return s232SingleRunSeq;
+    }
+
+    function getEuInputSnapshot() {
+      const csvEl = document.getElementById("euCsvInput");
+      const periodEl = document.getElementById("euPeriodDays");
+      const regimeEl = document.getElementById("euUhfRegime");
+      return JSON.stringify({
+        csv: csvEl ? csvEl.value : "",
+        period: periodEl ? periodEl.value : "",
+        uhf_regime: regimeEl ? regimeEl.value : "standard_direct_2eur"
+      });
+    }
+
+    function syncBatchRunButtons() {
+      const s232RunBtn = document.getElementById("s232RunBtn");
+      if (s232RunBtn) s232RunBtn.disabled = Boolean(s232FileLoading);
+      const euRunBtn = document.getElementById("euRunBtn");
+      if (euRunBtn) euRunBtn.disabled = Boolean(euFileLoading);
+    }
+
+    function syncBatchExportButtons() {
+      const s232CsvBtn = document.getElementById("s232ExportCsvBtn");
+      const s232JsonBtn = document.getElementById("s232ExportJsonBtn");
+      const s232CurrentCsv = document.getElementById("s232CsvInput") ? document.getElementById("s232CsvInput").value : "";
+      const s232Matches = Boolean(STATE.s232_batch && s232BoundInput !== null && s232BoundInput === s232CurrentCsv);
+      if (s232CsvBtn) s232CsvBtn.disabled = !(s232Matches && STATE.s232_batch.audit_csv);
+      if (s232JsonBtn) s232JsonBtn.disabled = !s232Matches;
+
+      const euCsvBtn = document.getElementById("euExportCsvBtn");
+      const euJsonBtn = document.getElementById("euExportJsonBtn");
+      const euMatches = Boolean(STATE.eu_batch && euBoundInput !== null && euBoundInput === getEuInputSnapshot());
+      if (euCsvBtn) euCsvBtn.disabled = !(euMatches && STATE.eu_batch.audit_csv);
+      if (euJsonBtn) euJsonBtn.disabled = !euMatches;
+    }
+
+    function invalidateS232Batch() {
+      s232RunSeq += 1;
+      STATE.s232_batch = null;
+      s232BoundInput = null;
+      syncBatchExportButtons();
+      return s232RunSeq;
+    }
+
+    function invalidateEuBatch() {
+      euRunSeq += 1;
+      STATE.eu_batch = null;
+      euBoundInput = null;
+      syncBatchExportButtons();
+      return euRunSeq;
+    }
 
     // Strict HTML escaping helper to prevent DOM XSS (CWE-79) on every dynamic value
     function escHtml(val) {
@@ -376,11 +505,84 @@
       cwCheck.checked = true;
       cwBanner.classList.add("accepted");
     }
+    function clearCheckoutBox() {
+      const box = document.getElementById("checkoutPreviewBox");
+      if (box) {
+        box.innerHTML = "";
+        box.style.display = "none";
+      }
+    }
+
     cwCheck.addEventListener("change", () => {
       localStorage.setItem("dutybom_clickwrap_ok", cwCheck.checked ? "1" : "0");
       cwBanner.classList.toggle("accepted", cwCheck.checked);
       if (cwCheck.checked) cwBanner.classList.remove("pulse");
+      else clearCheckoutBox();
     });
+
+    const checkoutConsentCbInit = document.getElementById("checkoutConsentCheck");
+    const checkoutConsentBoxInit = document.getElementById("checkoutConsentBox");
+    if (checkoutConsentCbInit) {
+      checkoutConsentCbInit.addEventListener("change", () => {
+        if (checkoutConsentBoxInit) {
+          checkoutConsentBoxInit.classList.toggle("accepted", checkoutConsentCbInit.checked);
+          if (checkoutConsentCbInit.checked) checkoutConsentBoxInit.classList.remove("pulse");
+        }
+        if (!checkoutConsentCbInit.checked) clearCheckoutBox();
+      });
+    }
+
+    for (const fieldId of SINGLE_S232_FIELD_IDS) {
+      const fieldEl = document.getElementById(fieldId);
+      if (fieldEl) {
+        fieldEl.addEventListener("input", () => { invalidateS232Single(); });
+        fieldEl.addEventListener("change", () => { invalidateS232Single(); });
+      }
+    }
+    function setBatchSourceBadge(badgeId, text) {
+      const badge = document.getElementById(badgeId);
+      if (badge) badge.textContent = text;
+    }
+
+    function clearFileInput(inputId) {
+      const el = document.getElementById(inputId);
+      if (el) el.value = "";
+    }
+
+    const s232CsvEl = document.getElementById("s232CsvInput");
+    if (s232CsvEl) {
+      s232CsvEl.addEventListener("input", () => {
+        s232FileLoadSeq += 1;
+        s232FileLoading = false;
+        clearFileInput("s232CsvFile");
+        setBatchSourceBadge("s232SourceBadge", "Source: Manual edit");
+        syncBatchRunButtons();
+        invalidateS232Batch();
+      });
+    }
+    const euCsvEl = document.getElementById("euCsvInput");
+    if (euCsvEl) {
+      euCsvEl.addEventListener("input", () => {
+        euFileLoadSeq += 1;
+        euFileLoading = false;
+        clearFileInput("euCsvFile");
+        setBatchSourceBadge("euSourceBadge", "Source: Manual edit");
+        syncBatchRunButtons();
+        invalidateEuBatch();
+      });
+    }
+    const euPeriodEl = document.getElementById("euPeriodDays");
+    if (euPeriodEl) {
+      euPeriodEl.addEventListener("input", () => { invalidateEuBatch(); });
+      euPeriodEl.addEventListener("change", () => { invalidateEuBatch(); });
+    }
+    const euUhfRegimeEl = document.getElementById("euUhfRegime");
+    if (euUhfRegimeEl) {
+      euUhfRegimeEl.addEventListener("change", () => { invalidateEuBatch(); });
+    }
+    syncSingleExportButton();
+    syncBatchRunButtons();
+    syncBatchExportButtons();
 
     function requireClickwrap(targetBoxId) {
       if (cwCheck.checked) return true;
@@ -406,11 +608,12 @@
     });
 
     function loadS232Preset(key) {
+      invalidateS232Single();
       const presets = {
-        speaker_fail: { sku: "SPKR-MINI-2026", hs6: "851822", name: "Compact Wireless Reference Monitor", steel: 45, alum: 110, copper: 25, nonmetal: 720, pkg: 400, acc: 0, cv: 48, rate: 25 },
-        edge_1499: { sku: "AUDIO-EDGE-1499", hs6: "851822", name: "Boundary 14.99% Speaker", steel: 49.9, alum: 80, copper: 20, nonmetal: 850.1, pkg: 150, acc: 0, cv: 60, rate: 25 },
-        edge_1500: { sku: "AUDIO-FAIL-1500", hs6: "851822", name: "Boundary 15.00% Speaker", steel: 50, alum: 80, copper: 20, nonmetal: 850, pkg: 450, acc: 0, cv: 60, rate: 25 },
-        ch73_steel: { sku: "BRACKET-CH73", hs6: "732690", name: "Chapter 73 Base-Metal Bracket", steel: 12, alum: 0, copper: 0, nonmetal: 188, pkg: 60, acc: 0, cv: 14.5, rate: 50 }
+        speaker_fail: { sku: "SPKR-MINI-2026", hs6: "851822", name: "Compact Wireless Reference Monitor", steel: 45, alum: 110, al_origin: "CN", copper: 25, nonmetal: 720, pkg: 400, acc: 0, cv: 48, rate: 25 },
+        edge_1499: { sku: "AUDIO-EDGE-1499", hs6: "851822", name: "Boundary 14.99% Speaker", steel: 49.9, alum: 80, al_origin: "CN", copper: 20, nonmetal: 850.1, pkg: 150, acc: 0, cv: 60, rate: 25 },
+        edge_1500: { sku: "AUDIO-FAIL-1500", hs6: "851822", name: "Boundary 15.00% Speaker", steel: 50, alum: 80, al_origin: "CN", copper: 20, nonmetal: 850, pkg: 450, acc: 0, cv: 60, rate: 25 },
+        ch73_steel: { sku: "BRACKET-CH73", hs6: "732690", name: "Chapter 73 Base-Metal Bracket", steel: 12, alum: 0, al_origin: "", copper: 0, nonmetal: 188, pkg: 60, acc: 0, cv: 14.5, rate: 50 }
       };
       const p = presets[key];
       document.getElementById("s_sku").value = p.sku;
@@ -418,19 +621,25 @@
       document.getElementById("s_name").value = p.name;
       document.getElementById("s_steel").value = p.steel;
       document.getElementById("s_alum").value = p.alum;
+      const alOriginEl = document.getElementById("s_al_origin");
+      if (alOriginEl) alOriginEl.value = p.al_origin;
       document.getElementById("s_copper").value = p.copper;
       document.getElementById("s_nonmetal").value = p.nonmetal;
       document.getElementById("s_pkg").value = p.pkg;
       document.getElementById("s_acc").value = p.acc;
       document.getElementById("s_cv").value = p.cv;
       document.getElementById("s_rate").value = p.rate;
+      invalidateS232Single();
       if (cwCheck.checked) {
         runSingleS232();
       }
     }
 
     async function runSingleS232() {
+      const runId = invalidateS232Single();
       if (!requireClickwrap("s232ResultBox")) return;
+      const inputSnapshot = getSingleS232Snapshot();
+      const isStale = () => runId !== s232SingleRunSeq || getSingleS232Snapshot() !== inputSnapshot;
       const payload = {
         clickwrap_accepted: true,
         sku: document.getElementById("s_sku").value,
@@ -438,6 +647,7 @@
         wco_hs6: document.getElementById("s_hs6").value,
         steel_g: Number(document.getElementById("s_steel").value || 0),
         aluminum_g: Number(document.getElementById("s_alum").value || 0),
+        aluminum_smelt_cast_country: (document.getElementById("s_al_origin") ? document.getElementById("s_al_origin").value : ""),
         copper_g: Number(document.getElementById("s_copper").value || 0),
         non_metal_g: Number(document.getElementById("s_nonmetal").value || 0),
         packaging_g: Number(document.getElementById("s_pkg").value || 0),
@@ -447,183 +657,844 @@
         target_ratio_pct: Number(document.getElementById("s_target").value || 14.5),
         polymer_density_ratio: Number(document.getElementById("s_kpoly").value || 0.45)
       };
-      const resp = await fetch("/api/section232", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        document.getElementById("s232ResultBox").innerHTML = `<div class="alert danger">${escHtml(data.error)}</div>`;
-        return;
-      }
-      STATE.s232_single = data;
-      const r = data.result;
-      const sim = r.weight_reduction_simulator;
-      const csms = r.csms_worksheet_row;
-      const badgeCls = r.exempt_9903_82_03 ? "ok" : "fail";
-      const warningsHtml = (r.anti_cheat_warnings || []).map(w => `<div class="alert">${escHtml(w)}</div>`).join("");
-      const pureLine = sim.pure_removal_feasible
-        ? `• Pure metal removal: <strong>-${escHtml(sim.pure_metal_removal_g)} g</strong> (new net ${escHtml(sim.pure_removal_projected_device_g)} g)`
-        : `• Pure metal removal: <strong>Infeasible</strong> (${escHtml(sim.pure_removal_note || "100% metal device — use polymer substitution")})`;
-      const polyLine = sim.polymer_sub_feasible
-        ? `• Engineering polymer substitution (k=${escHtml(sim.polymer_density_ratio_assumed)}): replace <strong>${escHtml(sim.polymer_sub_metal_to_replace_g)} g</strong> metal with <strong>+${escHtml(sim.polymer_sub_added_polymer_g)} g</strong> polymer (net delta ${escHtml(sim.polymer_sub_net_weight_delta_g)} g)`
-        : `• Engineering polymer substitution: <strong>Infeasible</strong>`;
+      try {
+        const resp = await fetch("/api/section232", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (isStale()) return;
+        const data = await resp.json();
+        if (isStale()) return;
+        if (!resp.ok) {
+          STATE.s232_single = null;
+          s232SingleBoundInput = null;
+          syncSingleExportButton();
+          document.getElementById("s232ResultBox").innerHTML = `<div class="alert danger">${escHtml(data.error)}</div>`;
+          return;
+        }
+        STATE.s232_single = data;
+        s232SingleBoundInput = inputSnapshot;
+        syncSingleExportButton();
+        const r = data.result;
+        const sim = r.weight_reduction_simulator;
+        const csms = r.csms_worksheet_row;
+        const badgeCls = r.exempt_9903_82_03 ? "ok" : (String(r.status || "").startsWith("INDETERMINATE_") ? "warn" : "fail");
+        const warningsHtml = (r.anti_cheat_warnings || []).map(w => `<div class="alert">${escHtml(w)}</div>`).join("");
+        const pureLine = sim.pure_removal_feasible
+          ? `• Pure metal removal: <strong>-${escHtml(sim.pure_metal_removal_g)} g</strong> (new net ${escHtml(sim.pure_removal_projected_device_g)} g)`
+          : `• Pure metal removal: <strong>Infeasible</strong> (${escHtml(sim.pure_removal_note || "100% metal device — use polymer substitution")})`;
+        const polyLine = sim.polymer_sub_feasible
+          ? `• Engineering polymer substitution (k=${escHtml(sim.polymer_density_ratio_assumed)}): replace <strong>${escHtml(sim.polymer_sub_metal_to_replace_g)} g</strong> metal with <strong>+${escHtml(sim.polymer_sub_added_polymer_g)} g</strong> polymer (net delta ${escHtml(sim.polymer_sub_net_weight_delta_g)} g)`
+          : `• Engineering polymer substitution: <strong>Infeasible</strong>`;
 
-      document.getElementById("s232ResultBox").innerHTML = `
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <span class="badge ${badgeCls}">${escHtml(r.status)}</span>
-          <span class="badge">${escHtml(r.suggested_ch99_reference)}</span>
-          <span class="badge">WCO HS6: ${escHtml(r.wco_hs6_reference)} (Ch.${escHtml(r.wco_chapter)})</span>
-        </div>
-        <p class="sub" style="margin-top:8px;">${escHtml(r.decision_reason)}</p>
-        <div class="kpi-grid">
-          <div class="kpi"><div class="k">Device-Only Metal %</div><div class="v">${escHtml(r.metal_weight_ratio_pct)}%</div></div>
-          <div class="kpi"><div class="k">Device Net Weight</div><div class="v">${escHtml(r.weights_g.device_net_weight_g)} g</div></div>
-          <div class="kpi"><div class="k">232 Duty / Unit</div><div class="v">$${escHtml(r.duty_exposure.estimated_232_duty_per_unit_usd)}</div></div>
-          <div class="kpi"><div class="k">Savings / 1,000 Units</div><div class="v" style="color:var(--ok)">$${escHtml(sim.savings_per_1000_units_usd)}</div></div>
-        </div>
-        ${sim.applicable ? `
-          <div class="alert ok">
-            <strong>Weight-Reduction Simulator (Target ${escHtml(sim.target_ratio_pct)}%):</strong><br/>
-            ${pureLine}<br/>
-            ${polyLine}<br/>
-            • Projected Section 232 Savings: <strong>$${escHtml(sim.savings_per_unit_usd)}/unit</strong> &rarr; <strong>$${escHtml(sim.savings_per_1000_units_usd)} per 1,000 units</strong>!
+        document.getElementById("s232ResultBox").innerHTML = `
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <span class="badge ${badgeCls}">${escHtml(r.status)}</span>
+            <span class="badge">${escHtml(r.suggested_ch99_reference)}</span>
+            <span class="badge">WCO HS6: ${escHtml(r.wco_hs6_reference)} (Ch.${escHtml(r.wco_chapter)})</span>
           </div>
-        ` : `<div class="alert ok">${escHtml(sim.reason)}</div>`}
-        ${warningsHtml}
-        <h3>CSMS #68253075 / #68855869 Metal-kg Worksheet Row</h3>
-        <pre>${escHtml(JSON.stringify(csms, null, 2))}</pre>
-        <div class="sha">output_sha256: ${escHtml(data.reproducibility.output_sha256)}</div>
-      `;
+          <p class="sub" style="margin-top:8px;">${escHtml(r.decision_reason)}</p>
+          <div class="kpi-grid">
+            <div class="kpi"><div class="k">Device-Only Metal %</div><div class="v">${escHtml(r.metal_weight_ratio_pct)}%</div></div>
+            <div class="kpi"><div class="k">Device Net Weight</div><div class="v">${escHtml(r.weights_g.device_net_weight_g)} g</div></div>
+            <div class="kpi"><div class="k">232 Duty / Unit</div><div class="v">$${escHtml(r.duty_exposure.estimated_232_duty_per_unit_usd)}</div></div>
+            <div class="kpi"><div class="k">Savings / 1,000 Units</div><div class="v" style="color:var(--ok)">$${escHtml(sim.savings_per_1000_units_usd)}</div></div>
+          </div>
+          ${sim.applicable ? `
+            <div class="alert ok">
+              <strong>Weight-Reduction Simulator (Target ${escHtml(sim.target_ratio_pct)}%):</strong><br/>
+              ${pureLine}<br/>
+              ${polyLine}<br/>
+              • Projected Section 232 Savings: <strong>$${escHtml(sim.savings_per_unit_usd)}/unit</strong> &rarr; <strong>$${escHtml(sim.savings_per_1000_units_usd)} per 1,000 units</strong>!
+            </div>
+          ` : `<div class="alert${r.exempt_9903_82_03 ? ' ok' : ''}">${escHtml(sim.reason)}</div>`}
+          ${warningsHtml}
+          <h3>CSMS #68253075 / #68855869 Metal-kg Worksheet Row</h3>
+          <pre>${escHtml(JSON.stringify(csms, null, 2))}</pre>
+          <div class="sha">output_sha256: ${escHtml(data.reproducibility.output_sha256)}</div>
+        `;
+      } catch (err) {
+        if (isStale()) return;
+        STATE.s232_single = null;
+        s232SingleBoundInput = null;
+        syncSingleExportButton();
+        document.getElementById("s232ResultBox").innerHTML = `<div class="alert danger">${escHtml(err && err.message ? err.message : String(err))}</div>`;
+      }
     }
 
     async function loadSampleS232Csv() {
-      const resp = await fetch("/api/samples");
-      const data = await resp.json();
-      document.getElementById("s232CsvInput").value = data.sample_bom_csv;
+      const loadSeq = ++s232FileLoadSeq;
+      s232FileLoading = true;
+      clearFileInput("s232CsvFile");
+      setBatchSourceBadge("s232SourceBadge", "Source: Loading built-in sample...");
+      const inputEl = document.getElementById("s232CsvInput");
+      if (inputEl) inputEl.value = "";
+      invalidateS232Batch();
+      syncBatchRunButtons();
+      const outEl = document.getElementById("s232BatchOut");
+      if (outEl) outEl.innerHTML = `<div class="alert">Loading sample BOM CSV...</div>`;
+      try {
+        const resp = await fetch("/api/samples");
+        if (loadSeq !== s232FileLoadSeq) return;
+        const data = await resp.json();
+        if (loadSeq !== s232FileLoadSeq) return;
+        s232FileLoading = false;
+        syncBatchRunButtons();
+        if (!resp.ok) {
+          invalidateS232Batch();
+          setBatchSourceBadge("s232SourceBadge", "Source: None (sample load failed)");
+          if (outEl) outEl.innerHTML = `<div class="alert danger">${escHtml(data && data.error ? data.error : "Failed to load sample BOM CSV.")}</div>`;
+          return;
+        }
+        if (inputEl) inputEl.value = data.sample_bom_csv;
+        clearFileInput("s232CsvFile");
+        setBatchSourceBadge("s232SourceBadge", "Source: Built-in sample");
+        invalidateS232Batch();
+        if (outEl) outEl.innerHTML = "";
+      } catch (err) {
+        if (loadSeq !== s232FileLoadSeq) return;
+        s232FileLoading = false;
+        syncBatchRunButtons();
+        invalidateS232Batch();
+        setBatchSourceBadge("s232SourceBadge", "Source: None (sample load failed)");
+        if (outEl) outEl.innerHTML = `<div class="alert danger">${escHtml(err && err.message ? err.message : String(err))}</div>`;
+      }
     }
 
     async function loadSampleEuCsv() {
-      const resp = await fetch("/api/samples");
-      const data = await resp.json();
-      document.getElementById("euCsvInput").value = data.sample_eu_csv;
+      const loadSeq = ++euFileLoadSeq;
+      euFileLoading = true;
+      clearFileInput("euCsvFile");
+      setBatchSourceBadge("euSourceBadge", "Source: Loading built-in sample...");
+      const inputEl = document.getElementById("euCsvInput");
+      if (inputEl) inputEl.value = "";
+      invalidateEuBatch();
+      syncBatchRunButtons();
+      const outEl = document.getElementById("euBatchOut");
+      if (outEl) outEl.innerHTML = `<div class="alert">Loading sample EU orders CSV...</div>`;
+      try {
+        const resp = await fetch("/api/samples");
+        if (loadSeq !== euFileLoadSeq) return;
+        const data = await resp.json();
+        if (loadSeq !== euFileLoadSeq) return;
+        euFileLoading = false;
+        syncBatchRunButtons();
+        if (!resp.ok) {
+          invalidateEuBatch();
+          setBatchSourceBadge("euSourceBadge", "Source: None (sample load failed)");
+          if (outEl) outEl.innerHTML = `<div class="alert danger">${escHtml(data && data.error ? data.error : "Failed to load sample EU CSV.")}</div>`;
+          return;
+        }
+        if (inputEl) inputEl.value = data.sample_eu_csv;
+        clearFileInput("euCsvFile");
+        setBatchSourceBadge("euSourceBadge", "Source: Built-in sample");
+        invalidateEuBatch();
+        if (outEl) outEl.innerHTML = "";
+      } catch (err) {
+        if (loadSeq !== euFileLoadSeq) return;
+        euFileLoading = false;
+        syncBatchRunButtons();
+        invalidateEuBatch();
+        setBatchSourceBadge("euSourceBadge", "Source: None (sample load failed)");
+        if (outEl) outEl.innerHTML = `<div class="alert danger">${escHtml(err && err.message ? err.message : String(err))}</div>`;
+      }
     }
 
     function handleCsvUpload(ev, targetId) {
-      const file = ev.target.files[0];
+      const file = ev && ev.target && ev.target.files ? ev.target.files[0] : null;
       if (!file) return;
+      const isS232 = targetId === "s232CsvInput";
+      const isEu = targetId === "euCsvInput";
+      const targetEl = document.getElementById(targetId);
+      const outEl = document.getElementById(isS232 ? "s232BatchOut" : (isEu ? "euBatchOut" : ""));
+      const fileName = file.name || "file";
+      if (targetEl) targetEl.value = "";
+      let loadSeq = null;
+      if (isS232) {
+        loadSeq = ++s232FileLoadSeq;
+        s232FileLoading = true;
+        setBatchSourceBadge("s232SourceBadge", `Source: Loading file (${fileName})...`);
+        invalidateS232Batch();
+        syncBatchRunButtons();
+      }
+      if (isEu) {
+        loadSeq = ++euFileLoadSeq;
+        euFileLoading = true;
+        setBatchSourceBadge("euSourceBadge", `Source: Loading file (${fileName})...`);
+        invalidateEuBatch();
+        syncBatchRunButtons();
+      }
+      if (outEl) {
+        outEl.innerHTML = `<div class="alert">Loading selected CSV (${escHtml(fileName)})...</div>`;
+      }
       const reader = new FileReader();
-      reader.onload = () => { document.getElementById(targetId).value = reader.result; };
+      reader.onload = () => {
+        if (isS232 && loadSeq !== s232FileLoadSeq) return;
+        if (isEu && loadSeq !== euFileLoadSeq) return;
+        if (targetEl) {
+          targetEl.value = typeof reader.result === "string" ? reader.result : String(reader.result || "");
+        }
+        if (isS232) {
+          s232FileLoading = false;
+          setBatchSourceBadge("s232SourceBadge", `Source: Uploaded file (${fileName})`);
+          syncBatchRunButtons();
+          invalidateS232Batch();
+        }
+        if (isEu) {
+          euFileLoading = false;
+          setBatchSourceBadge("euSourceBadge", `Source: Uploaded file (${fileName})`);
+          syncBatchRunButtons();
+          invalidateEuBatch();
+        }
+        if (outEl) {
+          outEl.innerHTML = `<div class="alert ok">Selected CSV loaded (${escHtml(fileName)}). Ready to run audit.</div>`;
+        }
+      };
+      const handleReadFailure = () => {
+        if (isS232 && loadSeq !== s232FileLoadSeq) return;
+        if (isEu && loadSeq !== euFileLoadSeq) return;
+        if (targetEl) targetEl.value = "";
+        if (isS232) {
+          s232FileLoading = false;
+          clearFileInput("s232CsvFile");
+          setBatchSourceBadge("s232SourceBadge", "Source: None (file read failed)");
+          syncBatchRunButtons();
+          invalidateS232Batch();
+        }
+        if (isEu) {
+          euFileLoading = false;
+          clearFileInput("euCsvFile");
+          setBatchSourceBadge("euSourceBadge", "Source: None (file read failed)");
+          syncBatchRunButtons();
+          invalidateEuBatch();
+        }
+        if (outEl) {
+          outEl.innerHTML = `<div class="alert danger">Failed to load selected CSV file (${escHtml(fileName)}). Previous CSV was cleared; please re-select a file.</div>`;
+        }
+      };
+      reader.onerror = handleReadFailure;
+      reader.onabort = handleReadFailure;
       reader.readAsText(file);
     }
 
+    // RFC-4180 CSV client-side column minimizer: canonicalizes & strips non-audit columns before hosted upload
+    // Format-specific allowlists ensure summary-format BOMs never transmit component text fields or product/contact names.
+    const S232_SUMMARY_ALLOWED_CSV_COLS = new Set([
+      "sku", "wco_hs6", "customs_value_usd", "section232_rate_pct", "applicable_metals",
+      "aluminum_smelt_cast_country", "non_russian_aluminum_attested",
+      "steel_g", "aluminum_g", "copper_g", "other_metal_g", "non_metal_g",
+      "packaging_g", "accessory_g"
+    ]);
+    const S232_COMPONENT_ALLOWED_CSV_COLS = new Set([
+      "sku", "wco_hs6", "customs_value_usd", "section232_rate_pct", "applicable_metals",
+      "aluminum_smelt_cast_country", "non_russian_aluminum_attested",
+      "part_name", "material_type", "weight_g", "quantity", "component_role"
+    ]);
+    const S232_ALLOWED_CSV_COLS = new Set([
+      ...S232_SUMMARY_ALLOWED_CSV_COLS,
+      ...S232_COMPONENT_ALLOWED_CSV_COLS
+    ]);
+    const S232_HEADER_ALIAS_MAP = Object.assign(Object.create(null), {
+      wco_hs6: "wco_hs6", hs6: "wco_hs6",
+      steel_g: "steel_g", steel_weight_g: "steel_g",
+      aluminum_g: "aluminum_g", aluminium_g: "aluminum_g", aluminum_weight_g: "aluminum_g", aluminium_weight_g: "aluminum_g",
+      copper_g: "copper_g", copper_weight_g: "copper_g",
+      other_metal_g: "other_metal_g", other_metal_weight_g: "other_metal_g",
+      non_metal_g: "non_metal_g", non_metal_weight_g: "non_metal_g",
+      packaging_g: "packaging_g", packaging_weight_g: "packaging_g",
+      accessory_g: "accessory_g", accessory_weight_g: "accessory_g",
+      part_name: "part_name", component_name: "part_name",
+      material_type: "material_type", material: "material_type",
+      component_role: "component_role", role: "component_role",
+      aluminum_smelt_cast_country: "aluminum_smelt_cast_country",
+      al_smelt_cast_country: "aluminum_smelt_cast_country",
+      smelt_cast_country: "aluminum_smelt_cast_country",
+      non_russian_aluminum_attested: "non_russian_aluminum_attested"
+    });
+    const EU_ALLOWED_CSV_COLS = new Set([
+      "order_id", "consignment_id", "declaration_type", "sku", "wco_hs6", "origin_country",
+      "quantity", "unit_value_eur", "pid", "ioss_number"
+    ]);
+    const EU_HEADER_ALIAS_MAP = Object.assign(Object.create(null), {
+      wco_hs6: "wco_hs6", hs6: "wco_hs6",
+      pid: "pid", gtin: "pid", ean: "pid",
+      ioss_number: "ioss_number", ioss: "ioss_number",
+      consignment_id: "consignment_id", parcel_id: "consignment_id", shipment_id: "consignment_id"
+    });
+    const EU_IOSS_CSV_COLS = new Set(["ioss_number", "ioss"]);
+    const EU_CONSIGNMENT_CSV_COLS = new Set(["consignment_id", "parcel_id", "shipment_id"]);
+    const EU_UNKNOWN_CONSIGNMENT_RE = /(consignment|parcel|shipment)/i;
+    const EU_IOSS_VALID_RE = /^IM[0-9]{10}$/i;
+    const EU_IOSS_EMBEDDED_RE = /IM[0-9]{10}/i;
+    const EU_IOSS_INVALID_REDACTED = "INVALID_IOSS_REDACTED";
+
+    function parseCsvRows(text) {
+      const rows = [];
+      let row = [];
+      let field = "";
+      let inQuotes = false;
+      let justClosedQuote = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (inQuotes) {
+          if (ch === '"') {
+            if (text[i + 1] === '"') { field += '"'; i++; }
+            else { inQuotes = false; justClosedQuote = true; }
+          } else {
+            field += ch;
+          }
+        } else if (justClosedQuote) {
+          if (ch === ',') {
+            row.push(field);
+            field = "";
+            justClosedQuote = false;
+          } else if (ch === '\r') {
+            if (text[i + 1] === '\n') i++;
+            row.push(field);
+            rows.push(row);
+            row = [];
+            field = "";
+            justClosedQuote = false;
+          } else if (ch === '\n') {
+            row.push(field);
+            rows.push(row);
+            row = [];
+            field = "";
+            justClosedQuote = false;
+          } else if (ch === ' ' || ch === '\t') {
+            continue;
+          } else {
+            return { rows: [], malformed: true, error: "Malformed CSV quoting: unexpected character after closing quote." };
+          }
+        } else if (ch === '"') {
+          if (field.trim().length > 0) {
+            return { rows: [], malformed: true, error: "Malformed CSV quoting: quote appeared inside an unquoted field." };
+          }
+          field = "";
+          inQuotes = true;
+        } else if (ch === ',') {
+          row.push(field);
+          field = "";
+        } else if (ch === '\r') {
+          if (text[i + 1] === '\n') i++;
+          row.push(field);
+          rows.push(row);
+          row = [];
+          field = "";
+        } else if (ch === '\n') {
+          row.push(field);
+          rows.push(row);
+          row = [];
+          field = "";
+        } else {
+          field += ch;
+        }
+      }
+      if (inQuotes) {
+        return { rows: [], malformed: true, error: "Malformed CSV quoting: unclosed double quote at end of input." };
+      }
+      if (field.length > 0 || row.length > 0) {
+        row.push(field);
+        rows.push(row);
+      }
+      return { rows, malformed: false, error: null };
+    }
+
+    function encodeCsvCell(val) {
+      const s = val === null || val === undefined ? "" : String(val);
+      if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+      return s;
+    }
+
+    function stripUnusedCsvColumns(csvText, allowedSet, options = {}) {
+      const pseudonymizeIoss = Boolean(options && options.pseudonymizeIoss);
+      const canonicalAliasMap = (options && options.canonicalAliasMap) || null;
+      const rejectUnknownConsignmentHeaders = Boolean(options && options.rejectUnknownConsignmentHeaders);
+      const requireNonEmptyConsignment = Boolean(options && options.requireNonEmptyConsignment);
+      const requireNonEmptyOrderId = Boolean(options && options.requireNonEmptyOrderId);
+      const requireNonEmptyUnitValueEur = Boolean(options && options.requireNonEmptyUnitValueEur);
+      const requireValidWcoHs6 = Boolean(options && options.requireValidWcoHs6);
+      const s232FormatSpecific = Boolean(options && options.s232FormatSpecific);
+      const trimmed = String(csvText || "").replace(/^\uFEFF/, "");
+      if (!trimmed.trim()) return { csv: "", strippedColumns: [], noAllowedColumns: false, malformed: false, error: null };
+      const parsed = parseCsvRows(trimmed);
+      if (parsed.malformed) {
+        return { csv: "", strippedColumns: [], noAllowedColumns: false, malformed: true, error: parsed.error };
+      }
+      const nonEmptyRows = parsed.rows.filter(r => r.some(cell => String(cell || "").trim() !== ""));
+      if (!nonEmptyRows.length) return { csv: "", strippedColumns: [], noAllowedColumns: false, malformed: false, error: null };
+      const headers = nonEmptyRows[0];
+      const expectedWidth = headers.length;
+      for (let idx = 1; idx < nonEmptyRows.length; idx++) {
+        if (nonEmptyRows[idx].length !== expectedWidth) {
+          return {
+            csv: "",
+            strippedColumns: [],
+            noAllowedColumns: false,
+            malformed: true,
+            error: `Malformed CSV row width at data row ${idx}: expected ${expectedWidth} columns matching header, found ${nonEmptyRows[idx].length} (check for unquoted commas).`
+          };
+        }
+      }
+
+      // Reject duplicate normalized headers and alias-colliding headers BEFORE filtering,
+      // and canonicalize every retained alias header so frontend and backend share 100% parity
+      const seenNorm = Object.create(null);
+      const seenCanonical = Object.create(null);
+      const headerMeta = [];
+      for (let idx = 0; idx < headers.length; idx++) {
+        const rawH = String(headers[idx] || "").trim();
+        const norm = rawH.toLowerCase();
+        const canonical = (norm && canonicalAliasMap && (norm in canonicalAliasMap))
+          ? canonicalAliasMap[norm]
+          : norm;
+        if (norm) {
+          if (norm in seenNorm) {
+            return {
+              csv: "",
+              strippedColumns: [],
+              noAllowedColumns: false,
+              malformed: true,
+              error: `Duplicate CSV header '${rawH}' (normalized '${norm}') is not allowed; remove duplicate columns before uploading.`
+            };
+          }
+          seenNorm[norm] = rawH;
+          if (canonicalAliasMap) {
+            if (canonical in seenCanonical) {
+              return {
+                csv: "",
+                strippedColumns: [],
+                noAllowedColumns: false,
+                malformed: true,
+                error: `Conflicting CSV header aliases '${seenCanonical[canonical]}' and '${rawH}' both map to '${canonical}'; keep only one column.`
+              };
+            }
+            seenCanonical[canonical] = rawH;
+          }
+        }
+        headerMeta.push({ idx, rawH, norm, canonical });
+      }
+
+      const effectiveAllowedSet = s232FormatSpecific
+        ? (("material_type" in seenCanonical && "weight_g" in seenCanonical)
+          ? S232_COMPONENT_ALLOWED_CSV_COLS
+          : S232_SUMMARY_ALLOWED_CSV_COLS)
+        : allowedSet;
+
+      const keepCols = [];
+      const iossIdxSet = new Set();
+      let consignmentColIdx = -1;
+      let orderIdColIdx = -1;
+      let unitValueColIdx = -1;
+      let wcoHs6ColIdx = -1;
+      const stripped = [];
+      for (let m = 0; m < headerMeta.length; m++) {
+        const { idx, rawH, norm, canonical } = headerMeta[m];
+        if (canonical && effectiveAllowedSet.has(canonical)) {
+          keepCols.push({ idx, canonical });
+          if (pseudonymizeIoss && canonical === "ioss_number") {
+            iossIdxSet.add(idx);
+          }
+          if (canonical === "consignment_id") {
+            consignmentColIdx = idx;
+          }
+          if (canonical === "order_id") {
+            orderIdColIdx = idx;
+          }
+          if (canonical === "unit_value_eur") {
+            unitValueColIdx = idx;
+          }
+          if (canonical === "wco_hs6") {
+            wcoHs6ColIdx = idx;
+          }
+        } else if (norm) {
+          if (rejectUnknownConsignmentHeaders && EU_UNKNOWN_CONSIGNMENT_RE.test(norm)) {
+            return {
+              csv: "",
+              strippedColumns: [],
+              noAllowedColumns: false,
+              malformed: true,
+              error: `Unrecognized consignment boundary column '${rawH}' cannot be silently dropped because merging separate consignments alters the EUR 150 customs threshold and EUR 3 flat duty. Rename it to 'consignment_id' (or 'parcel_id' / 'shipment_id') or run the offline MIT CLI.`
+            };
+          }
+          stripped.push(rawH);
+        }
+      }
+      if (!keepCols.length) {
+        return { csv: "", strippedColumns: stripped, noAllowedColumns: true, malformed: false, error: null };
+      }
+      if (requireNonEmptyOrderId && orderIdColIdx === -1) {
+        return {
+          csv: "",
+          strippedColumns: [],
+          noAllowedColumns: false,
+          malformed: true,
+          error: "Missing required 'order_id' column: every EU order row must specify a non-empty order_id so unrelated orders are never silently merged."
+        };
+      }
+      if (requireNonEmptyUnitValueEur && unitValueColIdx === -1) {
+        return {
+          csv: "",
+          strippedColumns: [],
+          noAllowedColumns: false,
+          malformed: true,
+          error: "Missing required 'unit_value_eur' column: explicit unit_value_eur is required to evaluate the EUR 150 customs threshold."
+        };
+      }
+      if (requireValidWcoHs6 && wcoHs6ColIdx === -1) {
+        return {
+          csv: "",
+          strippedColumns: [],
+          noAllowedColumns: false,
+          malformed: true,
+          error: "Missing required 'wco_hs6' column: explicit 6-digit WCO HS reference is required."
+        };
+      }
+
+      const iossMap = Object.create(null);
+      let iossSeq = 0;
+      const rawIossTokensLower = new Set();
+      const rawIossUpperSet = new Set();
+      if (pseudonymizeIoss && iossIdxSet.size > 0) {
+        for (let rowIdx = 1; rowIdx < nonEmptyRows.length; rowIdx++) {
+          const r = nonEmptyRows[rowIdx];
+          iossIdxSet.forEach(idx => {
+            const cleaned = String(r[idx] !== undefined ? r[idx] : "").trim();
+            if (cleaned) {
+              rawIossUpperSet.add(cleaned.toUpperCase());
+            }
+            if (cleaned.length >= 3) {
+              rawIossTokensLower.add(cleaned.toLowerCase());
+            }
+          });
+        }
+      }
+      const pseudonymizeIossCell = (rawVal) => {
+        const cleaned = String(rawVal === null || rawVal === undefined ? "" : rawVal).trim();
+        if (!cleaned) return "";
+        if (EU_IOSS_VALID_RE.test(cleaned)) {
+          const normKey = cleaned.toUpperCase();
+          if (!(normKey in iossMap)) {
+            let candidate;
+            do {
+              iossSeq += 1;
+              candidate = "IM" + String(iossSeq).padStart(10, "0");
+            } while (rawIossUpperSet.has(candidate));
+            iossMap[normKey] = candidate;
+          }
+          return iossMap[normKey];
+        }
+        return EU_IOSS_INVALID_REDACTED;
+      };
+
+      const outLines = [];
+      for (let rowIdx = 0; rowIdx < nonEmptyRows.length; rowIdx++) {
+        const r = nonEmptyRows[rowIdx];
+        if (rowIdx > 0 && requireNonEmptyOrderId && orderIdColIdx !== -1) {
+          const oVal = String(r[orderIdColIdx] !== undefined ? r[orderIdColIdx] : "").trim();
+          if (!oVal) {
+            return {
+              csv: "",
+              strippedColumns: [],
+              noAllowedColumns: false,
+              malformed: true,
+              error: `Missing or blank 'order_id' at data row ${rowIdx}: every EU order row must specify a non-empty order_id so unrelated orders are never silently merged.`
+            };
+          }
+        }
+        if (rowIdx > 0 && requireNonEmptyUnitValueEur && unitValueColIdx !== -1) {
+          const uvVal = String(r[unitValueColIdx] !== undefined ? r[unitValueColIdx] : "").trim();
+          if (!uvVal) {
+            return {
+              csv: "",
+              strippedColumns: [],
+              noAllowedColumns: false,
+              malformed: true,
+              error: `Missing or blank 'unit_value_eur' at data row ${rowIdx}: explicit unit_value_eur is required to evaluate the EUR 150 customs threshold.`
+            };
+          }
+        }
+        if (rowIdx > 0 && requireValidWcoHs6 && wcoHs6ColIdx !== -1) {
+          const hsRaw = String(r[wcoHs6ColIdx] !== undefined ? r[wcoHs6ColIdx] : "").trim();
+          const hsDigits = hsRaw.replace(/\D/g, "");
+          if (!hsRaw || hsDigits.length < 6) {
+            return {
+              csv: "",
+              strippedColumns: [],
+              noAllowedColumns: false,
+              malformed: true,
+              error: `Missing or invalid 'wco_hs6' at data row ${rowIdx}: explicit 6-digit WCO HS reference is required.`
+            };
+          }
+        }
+        if (rowIdx > 0 && requireNonEmptyConsignment && consignmentColIdx !== -1) {
+          const cVal = String(r[consignmentColIdx] !== undefined ? r[consignmentColIdx] : "").trim();
+          if (!cVal) {
+            return {
+              csv: "",
+              strippedColumns: [],
+              noAllowedColumns: false,
+              malformed: true,
+              error: `Missing consignment boundary value in column '${String(headers[consignmentColIdx]).trim()}' at data row ${rowIdx}: every row must specify a non-empty consignment identifier.`
+            };
+          }
+        }
+        const cells = [];
+        for (let k = 0; k < keepCols.length; k++) {
+          const colIdx = keepCols[k].idx;
+          if (rowIdx === 0) {
+            cells.push(encodeCsvCell(keepCols[k].canonical));
+            continue;
+          }
+          const rawCell = r[colIdx] !== undefined ? r[colIdx] : "";
+          let outCell = rawCell;
+          if (iossIdxSet.has(colIdx)) {
+            outCell = pseudonymizeIossCell(rawCell);
+          } else if (pseudonymizeIoss) {
+            const rawStr = String(rawCell);
+            const rawLower = rawStr.toLowerCase();
+            let leakedRawIoss = EU_IOSS_EMBEDDED_RE.test(rawStr);
+            if (!leakedRawIoss && rawIossTokensLower.size > 0) {
+              for (const tok of rawIossTokensLower) {
+                if (rawLower.includes(tok)) {
+                  leakedRawIoss = true;
+                  break;
+                }
+              }
+            }
+            if (leakedRawIoss) {
+              return {
+                csv: "",
+                strippedColumns: [],
+                noAllowedColumns: false,
+                malformed: true,
+                error: `Raw IOSS identifier detected in non-IOSS column '${String(headers[colIdx]).trim()}' at data row ${rowIdx}. Remove raw IOSS identifiers from non-IOSS columns or audit locally with the offline MIT CLI (python3 cli/dutybom_cli.py eu-uhf).`
+              };
+            }
+          }
+          cells.push(encodeCsvCell(outCell));
+        }
+        outLines.push(cells.join(","));
+      }
+      return { csv: outLines.join("\n"), strippedColumns: stripped, noAllowedColumns: false, malformed: false, error: null };
+    }
+
     async function runBatchS232() {
-      if (!requireClickwrap("s232BatchOut")) return;
-      const csv_text = document.getElementById("s232CsvInput").value;
-      const resp = await fetch("/api/section232/batch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ csv_text, clickwrap_accepted: true })
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        document.getElementById("s232BatchOut").innerHTML = `<div class="alert danger">${escHtml(data.error)}</div>`;
+      const runId = invalidateS232Batch();
+      if (s232FileLoading) {
+        document.getElementById("s232BatchOut").innerHTML = `<div class="alert danger">Upload blocked locally (fail-closed): selected BOM CSV is still loading. Please wait until loading finishes before running the audit.</div>`;
         return;
       }
-      STATE.s232_batch = data;
-      const s = data.summary;
-      const rows = data.results.map(r => `
-        <tr>
-          <td><code>${escHtml(r.sku)}</code></td>
-          <td><code>${escHtml(r.wco_hs6_reference)}</code></td>
-          <td>${escHtml(r.metal_weight_ratio_pct)}%</td>
-          <td><span class="badge ${r.exempt_9903_82_03 ? 'ok' : 'fail'}">${escHtml(r.status)}</span></td>
-          <td>${escHtml(r.csms_worksheet_row.applicable_metal_kg)} kg</td>
-          <td>$${escHtml(r.duty_exposure.estimated_232_duty_per_unit_usd)}</td>
-          <td>${escHtml(r.weight_reduction_simulator.polymer_sub_metal_to_replace_g === null ? "N/A" : r.weight_reduction_simulator.polymer_sub_metal_to_replace_g)} g</td>
-          <td style="color:var(--ok)">$${escHtml(r.weight_reduction_simulator.savings_per_1000_units_usd)}</td>
-        </tr>
-      `).join("");
-      document.getElementById("s232BatchOut").innerHTML = `
-        <div class="kpi-grid">
-          <div class="kpi"><div class="k">Total SKUs</div><div class="v">${escHtml(s.total_skus)}</div></div>
-          <div class="kpi"><div class="k">PASS (&lt;15% / 0%)</div><div class="v" style="color:var(--ok)">${escHtml(s.pass_9903_82_03_count + s.pass_zero_metal_9903_82_01_count)}</div></div>
-          <div class="kpi"><div class="k">FAIL (&ge;15%)</div><div class="v" style="color:var(--danger)">${escHtml(s.fail_over_15pct_count)}</div></div>
-          <div class="kpi"><div class="k">Ch.72/73/74/76 Excl.</div><div class="v" style="color:var(--warn)">${escHtml(s.ineligible_base_metal_chapter_count)}</div></div>
-          <div class="kpi"><div class="k">Savings / 1k Units</div><div class="v" style="color:var(--ok)">$${escHtml(s.total_weight_reduction_savings_per_1000_units_usd)}</div></div>
-        </div>
-        <div class="sha">input_sha256: ${escHtml(data.reproducibility.input_sha256)} | output_sha256: ${escHtml(data.reproducibility.output_sha256)}</div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>SKU</th><th>WCO HS6</th><th>Metal %</th><th>Status</th><th>Metal (kg)</th><th>232/Unit</th><th>Replace Metal</th><th>Savings/1k</th></tr></thead>
-            <tbody>${rows}</tbody>
-          </table>
-        </div>
-      `;
+      if (!requireClickwrap("s232BatchOut")) return;
+      const rawCsv = document.getElementById("s232CsvInput").value;
+      const isStale = () => runId !== s232RunSeq || document.getElementById("s232CsvInput").value !== rawCsv;
+      const minimized = stripUnusedCsvColumns(rawCsv, S232_ALLOWED_CSV_COLS, {
+        canonicalAliasMap: S232_HEADER_ALIAS_MAP,
+        s232FormatSpecific: true
+      });
+      if (minimized.malformed) {
+        document.getElementById("s232BatchOut").innerHTML = `<div class="alert danger">Upload blocked locally (fail-closed): ${escHtml(minimized.error)}</div>`;
+        return;
+      }
+      if (minimized.noAllowedColumns) {
+        document.getElementById("s232BatchOut").innerHTML = `<div class="alert danger">Upload blocked locally (fail-closed): no recognized Section 232 BOM columns were found in the CSV header, so no data was transmitted to the server.</div>`;
+        return;
+      }
+      const csv_text = minimized.csv;
+      try {
+        const resp = await fetch("/api/section232/batch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ csv_text, clickwrap_accepted: true })
+        });
+        if (isStale()) return;
+        const data = await resp.json();
+        if (isStale()) return;
+        if (!resp.ok) {
+          STATE.s232_batch = null;
+          s232BoundInput = null;
+          syncBatchExportButtons();
+          document.getElementById("s232BatchOut").innerHTML = `<div class="alert danger">${escHtml(data.error)}</div>`;
+          return;
+        }
+        STATE.s232_batch = data;
+        s232BoundInput = rawCsv;
+        syncBatchExportButtons();
+        const s = data.summary;
+        const rows = data.results.map(r => `
+          <tr>
+            <td><code>${escHtml(r.sku)}</code></td>
+            <td><code>${escHtml(r.wco_hs6_reference)}</code></td>
+            <td>${escHtml(r.metal_weight_ratio_pct)}%</td>
+            <td><span class="badge ${r.exempt_9903_82_03 ? 'ok' : (String(r.status || '').startsWith('INDETERMINATE_') ? 'warn' : 'fail')}">${escHtml(r.status)}</span></td>
+            <td>${escHtml(r.csms_worksheet_row.applicable_metal_kg)} kg</td>
+            <td>$${escHtml(r.duty_exposure.estimated_232_duty_per_unit_usd)}</td>
+            <td>${escHtml(r.weight_reduction_simulator.polymer_sub_metal_to_replace_g === null ? "N/A" : r.weight_reduction_simulator.polymer_sub_metal_to_replace_g)} g</td>
+            <td style="color:var(--ok)">$${escHtml(r.weight_reduction_simulator.savings_per_1000_units_usd)}</td>
+          </tr>
+        `).join("");
+        document.getElementById("s232BatchOut").innerHTML = `
+          <div class="kpi-grid">
+            <div class="kpi"><div class="k">Total SKUs</div><div class="v">${escHtml(s.total_skus)}</div></div>
+            <div class="kpi"><div class="k">PASS (&lt;15% / 0%)</div><div class="v" style="color:var(--ok)">${escHtml(s.pass_9903_82_03_count + s.pass_zero_metal_9903_82_01_count)}</div></div>
+            <div class="kpi"><div class="k">FAIL (&ge;15%)</div><div class="v" style="color:var(--danger)">${escHtml(s.fail_over_15pct_count)}</div></div>
+            <div class="kpi"><div class="k">Ch.72/73/74/76 Excl.</div><div class="v" style="color:var(--warn)">${escHtml(s.ineligible_base_metal_chapter_count)}</div></div>
+            <div class="kpi"><div class="k">Unverified Scope</div><div class="v" style="color:var(--warn)">${escHtml(s.unverified_scope_count || 0)}</div></div>
+            <div class="kpi"><div class="k">Savings / 1k Units</div><div class="v" style="color:var(--ok)">$${escHtml(s.total_weight_reduction_savings_per_1000_units_usd)}</div></div>
+          </div>
+          <div class="sha">input_sha256: ${escHtml(data.reproducibility.input_sha256)} | output_sha256: ${escHtml(data.reproducibility.output_sha256)}</div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>SKU</th><th>WCO HS6</th><th>Metal %</th><th>Status</th><th>Metal (kg)</th><th>232/Unit</th><th>Replace Metal</th><th>Savings/1k</th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
+        `;
+      } catch (err) {
+        if (isStale()) return;
+        STATE.s232_batch = null;
+        s232BoundInput = null;
+        syncBatchExportButtons();
+        document.getElementById("s232BatchOut").innerHTML = `<div class="alert danger">${escHtml(err && err.message ? err.message : String(err))}</div>`;
+      }
     }
 
     async function runEuUhfAudit() {
-      if (!requireClickwrap("euBatchOut")) return;
-      const csv_text = document.getElementById("euCsvInput").value;
-      const period_days = Number(document.getElementById("euPeriodDays").value || 30);
-      const resp = await fetch("/api/eu-uhf", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ csv_text, period_days, clickwrap_accepted: true })
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        document.getElementById("euBatchOut").innerHTML = `<div class="alert danger">${escHtml(data.error)}</div>`;
+      const runId = invalidateEuBatch();
+      if (euFileLoading) {
+        document.getElementById("euBatchOut").innerHTML = `<div class="alert danger">Upload blocked locally (fail-closed): selected EU orders CSV is still loading. Please wait until loading finishes before running the audit.</div>`;
         return;
       }
-      STATE.eu_batch = data;
-      const s = data.summary;
-      const rows = data.orders.map(o => `
-        <tr>
-          <td><code>${escHtml(o.order_id)}</code></td>
-          <td>€${escHtml(o.intrinsic_value_eur)}</td>
-          <td>${escHtml(o.raw_customs_lines)} &rarr; ${escHtml(o.consolidated_customs_lines)}</td>
-          <td>€${escHtml(o.raw_total_fee_eur)}</td>
-          <td>€${escHtml(o.optimized_total_fee_eur)}</td>
-          <td style="color:var(--ok)">€${escHtml(o.full_line_consolidation_savings_eur)} (UHF-only €${escHtml(o.conservative_uhf_only_savings_eur)})</td>
-          <td>${escHtml(o.ioss_status)}</td>
-          <td>${escHtml((o.compliance_flags || []).join("; ") || "CLEAN")}</td>
-        </tr>
-      `).join("");
-      document.getElementById("euBatchOut").innerHTML = `
-        <div class="kpi-grid">
-          <div class="kpi"><div class="k">Raw Fee Bleed</div><div class="v" style="color:var(--danger)">€${escHtml(s.raw_total_fee_eur)}</div></div>
-          <div class="kpi"><div class="k">Optimized Fee</div><div class="v">€${escHtml(s.optimized_total_fee_eur)}</div></div>
-          <div class="kpi"><div class="k">Batch Full Savings</div><div class="v" style="color:var(--ok)">€${escHtml(s.batch_full_line_savings_eur)}</div></div>
-          <div class="kpi"><div class="k">Monthly Est. (€)</div><div class="v" style="color:var(--ok)">€${escHtml(s.projected_monthly_full_savings_eur)}/mo</div></div>
-          <div class="kpi"><div class="k">Missing PID Items</div><div class="v" style="color:var(--warn)">${escHtml(s.missing_pid_line_items)}</div></div>
-          <div class="kpi"><div class="k">IOSS Issues</div><div class="v" style="color:var(--warn)">${escHtml(s.orders_with_missing_or_invalid_ioss)}</div></div>
-        </div>
-        <div class="sha">output_sha256: ${escHtml(data.reproducibility.output_sha256)}</div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Order</th><th>Value</th><th>Lines</th><th>Raw Fee</th><th>Opt Fee</th><th>Savings</th><th>IOSS</th><th>Compliance Flags</th></tr></thead>
-            <tbody>${rows}</tbody>
-          </table>
-        </div>
-      `;
+      if (!requireClickwrap("euBatchOut")) return;
+      const rawCsv = document.getElementById("euCsvInput").value;
+      const inputSnapshot = getEuInputSnapshot();
+      const isStale = () => runId !== euRunSeq || getEuInputSnapshot() !== inputSnapshot;
+      const minimized = stripUnusedCsvColumns(rawCsv, EU_ALLOWED_CSV_COLS, {
+        pseudonymizeIoss: true,
+        canonicalAliasMap: EU_HEADER_ALIAS_MAP,
+        rejectUnknownConsignmentHeaders: true,
+        requireNonEmptyConsignment: true,
+        requireNonEmptyOrderId: true,
+        requireNonEmptyUnitValueEur: true,
+        requireValidWcoHs6: true
+      });
+      if (minimized.malformed) {
+        document.getElementById("euBatchOut").innerHTML = `<div class="alert danger">Upload blocked locally (fail-closed): ${escHtml(minimized.error)}</div>`;
+        return;
+      }
+      if (minimized.noAllowedColumns) {
+        document.getElementById("euBatchOut").innerHTML = `<div class="alert danger">Upload blocked locally (fail-closed): no recognized EU 2026 order-audit columns were found in the CSV header, so no data was transmitted to the server.</div>`;
+        return;
+      }
+      const csv_text = minimized.csv;
+      const period_days = Number(document.getElementById("euPeriodDays").value || 30);
+      const uhf_regime = document.getElementById("euUhfRegime")
+        ? document.getElementById("euUhfRegime").value
+        : "standard_direct_2eur";
+      try {
+        const resp = await fetch("/api/eu-uhf", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ csv_text, period_days, uhf_regime, clickwrap_accepted: true })
+        });
+        if (isStale()) return;
+        const data = await resp.json();
+        if (isStale()) return;
+        if (!resp.ok) {
+          STATE.eu_batch = null;
+          euBoundInput = null;
+          syncBatchExportButtons();
+          document.getElementById("euBatchOut").innerHTML = `<div class="alert danger">${escHtml(data.error)}</div>`;
+          return;
+        }
+        STATE.eu_batch = data;
+        euBoundInput = inputSnapshot;
+        syncBatchExportButtons();
+        const s = data.summary;
+        const rows = data.orders.map(o => `
+          <tr>
+            <td><code>${escHtml(o.order_id)}${o.consignment_id ? ` / ${escHtml(o.consignment_id)}` : ""}</code></td>
+            <td>€${escHtml(o.intrinsic_value_eur)}</td>
+            <td>${escHtml(o.raw_customs_lines)} &rarr; ${escHtml(o.consolidated_customs_lines)}</td>
+            <td>€${escHtml(o.raw_total_fee_eur)}</td>
+            <td>€${escHtml(o.optimized_total_fee_eur)}</td>
+            <td style="color:var(--ok)">€${escHtml(o.full_line_consolidation_savings_eur)} (UHF-only €${escHtml(o.conservative_uhf_only_savings_eur)})</td>
+            <td>${escHtml(o.ioss_status)}</td>
+            <td>${escHtml((o.compliance_flags || []).join("; ") || "CLEAN")}</td>
+          </tr>
+        `).join("");
+        document.getElementById("euBatchOut").innerHTML = `
+          <div class="kpi-grid">
+            <div class="kpi"><div class="k">Modeled Raw Fee</div><div class="v" style="color:var(--danger)">€${escHtml(s.raw_total_fee_eur)}</div></div>
+            <div class="kpi"><div class="k">Modeled Optimized Fee</div><div class="v">€${escHtml(s.optimized_total_fee_eur)}</div></div>
+            <div class="kpi"><div class="k">Modeled Scenario Savings</div><div class="v" style="color:var(--ok)">€${escHtml(s.batch_full_line_savings_eur)}</div></div>
+            <div class="kpi"><div class="k">Projected Monthly Modeled Savings</div><div class="v" style="color:var(--ok)">€${escHtml(s.projected_monthly_full_savings_eur)}/mo</div></div>
+            <div class="kpi"><div class="k">Missing PID Items</div><div class="v" style="color:var(--warn)">${escHtml(s.missing_pid_line_items)}</div></div>
+            <div class="kpi"><div class="k">IOSS Issues</div><div class="v" style="color:var(--warn)">${escHtml(s.orders_with_missing_or_invalid_ioss)}</div></div>
+          </div>
+          <div class="alert" style="margin-top:0;margin-bottom:10px;">
+            <strong>Modeled Scenario Assumptions:</strong> ${escHtml(data.model_disclaimer || "Council Reg (EU) 2026/382 (€3/item transitional duty from 2026-07-01 on eligible <= €150 consignments) + Commission Delegated Reg (EU) 2026/2152 (Standard Direct-Dispatch €2.00/item default, or €0.50/item for qualifying EU customs warehouse via uhf_regime='customs_warehouse_050eur'); omitted declaration_type defaults to H1 across all consignments (explicit declaration_type='H7' enables <= €150 HS6-only grouping and H7 is rejected above €150), distinct TARIC subheadings are never merged, and H1 requires 10-digit TARIC matching.")}
+          </div>
+          <div class="sha">output_sha256: ${escHtml(data.reproducibility.output_sha256)}</div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Order</th><th>Value</th><th>Lines</th><th>Modeled Raw Fee</th><th>Modeled Opt Fee</th><th>Modeled Savings</th><th>IOSS</th><th>Compliance Flags</th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
+        `;
+      } catch (err) {
+        if (isStale()) return;
+        STATE.eu_batch = null;
+        euBoundInput = null;
+        syncBatchExportButtons();
+        document.getElementById("euBatchOut").innerHTML = `<div class="alert danger">${escHtml(err && err.message ? err.message : String(err))}</div>`;
+      }
     }
 
-    function simulateCheckout(planId, label) {
-      if (!requireClickwrap("checkoutPreviewBox")) {
-        document.getElementById("checkoutPreviewBox").style.display = "block";
-        return;
-      }
+    const CREEM_CHECKOUT_URLS = {
+      creem_batch_49: "https://www.creem.io/product/prod_1boTXgGBFHh7JPXfBBGSxo",
+      creem_pro_149: "https://www.creem.io/product/prod_3TAwprmOEnxcpywX0QoQBQ"
+    };
+
+    function openCreemCheckout(planId, label) {
       const box = document.getElementById("checkoutPreviewBox");
+      if (!requireClickwrap("checkoutPreviewBox")) {
+        box.style.display = "block";
+        return false;
+      }
+      const consentCb = document.getElementById("checkoutConsentCheck");
+      const consentBox = document.getElementById("checkoutConsentBox");
+      if (!consentCb || !consentCb.checked) {
+        if (consentBox) {
+          consentBox.classList.add("pulse");
+          consentBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+        box.style.display = "block";
+        box.innerHTML = `<div class="alert danger">Checkout blocked (fail-closed): please explicitly check the per-session Checkout Consent box above before proceeding to Creem.io.</div>`;
+        return false;
+      }
+      if (consentBox) consentBox.classList.remove("pulse");
+      const url = Object.prototype.hasOwnProperty.call(CREEM_CHECKOUT_URLS, planId)
+        ? CREEM_CHECKOUT_URLS[planId]
+        : null;
       box.style.display = "block";
+      if (typeof url !== "string" || !url) {
+        box.innerHTML = `<div class="alert danger">Unknown checkout tier: <code>${escHtml(planId)}</code></div>`;
+        return false;
+      }
+      const confirmedAt = new Date().toISOString();
+      window.open(url, "_blank", "noopener,noreferrer");
       box.innerHTML = `
-        <div class="alert">
-          <strong>LOCAL PREVIEW — NOT CONNECTED TO LIVE BILLING</strong><br/>
-          Selected Tier: <code>${escHtml(planId)}</code> (${escHtml(label)}).<br/>
-          In production (after Zhuhai-only KYC approval), this button redirects to a hosted Merchant-of-Record checkout session (Creem.io or Paddle) with mandatory clickwrap acceptance recorded before payment.
+        <div class="alert ok">
+          <strong>Session Checkout Consent Confirmed (${escHtml(confirmedAt)}) — Opening Creem.io Checkout</strong><br/>
+          Tier: <strong>${escHtml(label)}</strong> (<code>${escHtml(planId)}</code>)<br/>
+          Consent verified locally in this browser session (v1.1). If your browser blocked the new tab, click below (re-verifies consent before opening):<br/>
+          <button type="button" class="btn small" style="margin-top:8px;" data-reopen-plan="${escHtml(planId)}" data-reopen-label="${escHtml(label)}" onclick="openCreemCheckout(this.dataset.reopenPlan, this.dataset.reopenLabel)">Re-open Creem.io Checkout (${escHtml(label)})</button>
         </div>
       `;
+      return true;
     }
 
     async function runBigQuerySql() {
@@ -656,15 +1527,29 @@
       URL.revokeObjectURL(a.href);
     }
 
+    function isBatchStateFresh(key) {
+      if (key === "s232_single") {
+        return isSingleStateFresh();
+      }
+      if (key === "s232_batch") {
+        const cur = document.getElementById("s232CsvInput") ? document.getElementById("s232CsvInput").value : "";
+        return Boolean(STATE.s232_batch && s232BoundInput !== null && s232BoundInput === cur);
+      }
+      if (key === "eu_batch") {
+        return Boolean(STATE.eu_batch && euBoundInput !== null && euBoundInput === getEuInputSnapshot());
+      }
+      return false;
+    }
+
     function downloadLastJson(key) {
       if (!requireClickwrap()) return;
-      if (!STATE[key]) { alert("Run the calculation first."); return; }
+      if (!isBatchStateFresh(key)) { alert("Run the calculation for the current input first."); return; }
       downloadFile(`dutybom_${key}.json`, JSON.stringify(STATE[key], null, 2), "application/json");
     }
 
     function downloadLastCsv(key) {
       if (!requireClickwrap()) return;
-      if (!STATE[key] || !STATE[key].audit_csv) { alert("Run the batch audit first."); return; }
+      if (!isBatchStateFresh(key) || !STATE[key].audit_csv) { alert("Run the batch audit for the current input first."); return; }
       downloadFile(`dutybom_${key}_audit.csv`, STATE[key].audit_csv, "text/csv;charset=utf-8");
     }
   </script>
