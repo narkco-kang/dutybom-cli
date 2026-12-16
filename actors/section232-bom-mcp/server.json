@@ -1,9 +1,13 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
-  "name": "dev.dutybom/section232-bom-mcp",
+  "name": "io.github.narkco-kang/section232-bom-mcp",
   "title": "DutyBOM.dev Section 232 (9903.82.03) BOM Calculator MCP",
   "description": "Deterministic pre-brokerage engineering calculator for US Section 232 Proclamation 11021 <15.0% device-only metal-weight safe harbor, packaging anti-cheat validation, CSMS metal-kg worksheets, and weight-reduction USD savings simulation. 6-digit WCO HS reference only — NOT licensed customs business (19 CFR § 111.1 / CBP HQ H350722) and NOT a legal FTO opinion (37 CFR § 11.14).",
-  "version": "0.1.0",
+  "version": "0.1.2",
+  "repository": {
+    "url": "https://github.com/narkco-kang/dutybom-cli",
+    "source": "github"
+  },
   "remotes": [
     {
       "type": "streamable-http",

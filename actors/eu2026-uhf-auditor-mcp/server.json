@@ -1,9 +1,13 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
-  "name": "dev.dutybom/eu2026-uhf-auditor-mcp",
+  "name": "io.github.narkco-kang/eu2026-uhf-auditor-mcp",
   "title": "DutyBOM.dev EU 2026 (€3 Duty + €2 UHF) Parcel Consolidation MCP",
   "description": "Deterministic EU 2026 low-value consignment fee scenario optimizer (Council Regulation (EU) 2026/382 transitional EUR 3/item flat duty from 2026-07-01 + Commission Delegated Regulation (EU) 2026/2152 Article 1 uniform EUR 2.00/item Union Handling Fee from 2026-11-01, enforcing H7/H1 TARIC separation per Commission Guidance), customs line-consolidation planner, and PID/IOSS completeness auditor. Strictly 6-digit WCO HS reference only — NOT licensed customs business (19 CFR § 111.1 / CBP HQ H350722) and NOT legal advice (37 CFR § 11.14).",
-  "version": "0.1.0",
+  "version": "0.1.2",
+  "repository": {
+    "url": "https://github.com/narkco-kang/dutybom-cli",
+    "source": "github"
+  },
   "remotes": [
     {
       "type": "streamable-http",

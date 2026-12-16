@@ -1,0 +1,14 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "DutyBOM.dev EU 2026 (€3 Duty + €2 UHF) Audit Output",
+  "description": "Single-object Apify Dataset output (<= 8 MiB ceiling enforced prior to PPE billing) containing deterministic EU 2026 Council Regulation (EU) 2026/382 (EUR 3/item flat duty) and Commission Delegated Regulation (EU) 2026/2152 Article 1 (uniform EUR 2.00/item Union Handling Fee) parcel consolidation results, H1/H7 TARIC checks, and PID/IOSS status flags. Derived audit report only (excludes dedicated raw ioss_number, dedicated pid, and raw submitted CSV; retains order_id, consignment_id, and sku verbatim). Strictly 6-digit WCO HS reference only — NOT licensed customs business (19 CFR § 111.1 / CBP HQ H350722) and NOT legal advice (37 CFR § 11.14).",
+  "type": "object",
+  "properties": {
+    "auditReport": {
+      "type": "string",
+      "title": "EU 2026 UHF Consolidation Audit Report (JSON)",
+      "description": "Derived EU 2026 consolidation & PID/IOSS audit JSON report (<= 8 MiB single-item Dataset record, excluding dedicated raw ioss_number/pid fields and raw submitted CSV) with compliance envelope, SHA-256 reproducibility hashes, and downloadable audit_csv.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items?format=json"
+    }
+  }
+}

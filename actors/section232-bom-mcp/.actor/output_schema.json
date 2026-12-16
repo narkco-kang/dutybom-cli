@@ -1,0 +1,14 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "DutyBOM.dev Section 232 (9903.82.03) BOM Audit Output",
+  "description": "Single-object Apify Dataset output (<= 8 MiB ceiling enforced prior to PPE billing) containing deterministic Section 232 Proclamation 11021 <15.0% device-only metal-weight worksheets, CSMS kg rows, SHA-256 fingerprints, and weight-reduction tax-savings simulation. Strictly 6-digit WCO HS reference only — NOT licensed customs business (19 CFR § 111.1 / CBP HQ H350722) and NOT a legal FTO opinion (37 CFR § 11.14).",
+  "type": "object",
+  "properties": {
+    "auditReport": {
+      "type": "string",
+      "title": "Section 232 BOM Audit Report (JSON)",
+      "description": "Full Section 232 BOM audit JSON report (<= 8 MiB single-item Dataset record) with compliance envelope, SHA-256 reproducibility hashes, CSMS metal-kg worksheet row(s), and weight-reduction savings simulator.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items?format=json"
+    }
+  }
+}

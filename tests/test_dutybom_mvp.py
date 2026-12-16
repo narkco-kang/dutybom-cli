@@ -1318,13 +1318,52 @@ class TestSecurityAndBoundaryRegressions(unittest.TestCase):
         self.assertIn("IM0000000001", eu_actor_out["actor_meta"]["ioss_privacy_notice"])
         self.assertIn("offline MIT CLI", eu_actor_out["actor_meta"]["ioss_privacy_notice"])
 
-        # P1-3: Verify actor.json 'name' matches deployed Apify slug in server.json
+        # P1-3 & v0.1.2 Store/Registry Metadata: Verify actor.json 'name', output_schema.json,
+        # .actor/README.md, Official MCP Registry server.json (io.github.narkco-kang/* + repository), and glama.json
         for slug in ("section232-bom-mcp", "eu2026-uhf-auditor-mcp"):
             actor_dir = REPO_ROOT / "actors" / slug
             actor_json = json.loads((actor_dir / ".actor" / "actor.json").read_text(encoding="utf-8"))
             server_json = json.loads((actor_dir / "server.json").read_text(encoding="utf-8"))
             self.assertEqual(actor_json["name"], slug)
+            self.assertEqual(actor_json.get("output"), "./output_schema.json")
+            self.assertEqual(actor_json.get("readme"), "./README.md")
+
+            out_schema_path = (actor_dir / ".actor" / actor_json["output"]).resolve()
+            readme_path = (actor_dir / ".actor" / actor_json["readme"]).resolve()
+            self.assertTrue(out_schema_path.is_file(), f"Missing output_schema.json at {out_schema_path}")
+            self.assertTrue(readme_path.is_file(), f"Missing .actor/README.md at {readme_path}")
+
+            out_schema = json.loads(out_schema_path.read_text(encoding="utf-8"))
+            _assert_no_forbidden_keys(out_schema)
+            self.assertEqual(out_schema.get("actorOutputSchemaVersion"), 1)
+            self.assertEqual(out_schema.get("type"), "object")
+            audit_prop = out_schema["properties"]["auditReport"]
+            self.assertEqual(audit_prop.get("type"), "string")
+            self.assertIn("{{links.apiDefaultDatasetUrl}}", audit_prop.get("template", ""))
+            out_txt = out_schema_path.read_text(encoding="utf-8")
+            self.assertIn("19 CFR § 111.1", out_txt)
+            self.assertIn("HQ H350722", out_txt)
+            self.assertIn("37 CFR § 11.14", out_txt)
+
+            readme_txt = readme_path.read_text(encoding="utf-8")
+            self.assertGreater(len(readme_txt.strip()), 500)
+            self.assertIn("19 CFR", readme_txt)
+            self.assertIn("37 CFR § 11.14", readme_txt)
+            self.assertIn(f"dutybom/{slug}", readme_txt)
+
+            self.assertEqual(server_json["name"], f"io.github.narkco-kang/{slug}")
+            self.assertEqual(server_json["version"], "0.1.2")
+            self.assertEqual(
+                server_json.get("repository"),
+                {"url": "https://github.com/narkco-kang/dutybom-cli", "source": "github"},
+            )
             self.assertIn(f"dutybom/{slug}", server_json["remotes"][0]["url"])
+
+        glama_path = REPO_ROOT / "glama.json"
+        self.assertTrue(glama_path.is_file(), "Missing root glama.json")
+        glama_json = json.loads(glama_path.read_text(encoding="utf-8"))
+        self.assertEqual(glama_json.get("$schema"), "https://glama.ai/mcp/schemas/server.json")
+        self.assertEqual(glama_json.get("maintainers"), ["narkco-kang"])
 
     def test_p0_duplicate_headers_consignment_boundary_and_actor_modes(self) -> None:
         # 1. P0-2 Backend Section 232: duplicate steel_g (300 and 10) & alias collision (steel_g + steel_weight_g, hs6 + wco_hs6) rejected
