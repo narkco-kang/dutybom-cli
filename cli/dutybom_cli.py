@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -59,8 +60,31 @@ def _cmd_section232(args: argparse.Namespace) -> int:
     return 0
 
 
+def _reject_path_collision(
+    path_a: Path | str | None,
+    path_b: Path | str | None,
+    label_a: str,
+    label_b: str,
+) -> None:
+    if not path_a or not path_b:
+        return
+    p_a = Path(path_a)
+    p_b = Path(path_b)
+    same_path = p_a.resolve() == p_b.resolve()
+    same_inode = p_a.exists() and p_b.exists() and os.path.samefile(p_a, p_b)
+    if same_path or same_inode:
+        raise ValueError(
+            f"{label_b} ({str(path_b)!r}) targets the same file as {label_a}; "
+            f"refusing to overwrite target file (fail-closed)."
+        )
+
+
 def _cmd_batch_csv(args: argparse.Namespace) -> int:
-    csv_text = Path(args.csv).read_text(encoding="utf-8")
+    csv_path = Path(args.csv)
+    _reject_path_collision(csv_path, args.out_csv, "--csv input", "--out-csv")
+    _reject_path_collision(csv_path, args.out_json, "--csv input", "--out-json")
+    _reject_path_collision(args.out_csv, args.out_json, "--out-csv", "--out-json")
+    csv_text = csv_path.read_text(encoding="utf-8")
     res = audit_batch_bom_csv(
         csv_text,
         default_section232_rate_pct=args.rate_pct,
@@ -92,11 +116,14 @@ def _cmd_batch_csv(args: argparse.Namespace) -> int:
 
 
 def _cmd_eu_uhf(args: argparse.Namespace) -> int:
-    csv_text = Path(args.csv).read_text(encoding="utf-8")
+    csv_path = Path(args.csv)
+    _reject_path_collision(csv_path, args.out_csv, "--csv input", "--out-csv")
+    _reject_path_collision(csv_path, args.out_json, "--csv input", "--out-json")
+    _reject_path_collision(args.out_csv, args.out_json, "--out-csv", "--out-json")
+    csv_text = csv_path.read_text(encoding="utf-8")
     res = audit_eu2026_csv(
         csv_text,
         period_days=args.period_days,
-        uhf_regime=args.uhf_regime,
     )
     if args.out_csv:
         Path(args.out_csv).write_text(res["audit_csv"], encoding="utf-8")
@@ -194,15 +221,9 @@ def build_parser() -> argparse.ArgumentParser:
     pbatch.add_argument("--full-json", action="store_true")
     pbatch.set_defaults(func=_cmd_batch_csv)
 
-    peu = sub.add_parser("eu-uhf", help="Audit EU 2026 EUR 3/item + UHF (EUR 2.00 standard / EUR 0.50 customs warehouse) parcel consolidation CSV.")
+    peu = sub.add_parser("eu-uhf", help="Audit EU 2026 EUR 3/item + EUR 2/line UHF parcel consolidation CSV.")
     peu.add_argument("--csv", required=True, help="Input EU orders CSV path.")
     peu.add_argument("--period-days", type=int, default=30)
-    peu.add_argument(
-        "--uhf-regime",
-        choices=["standard_direct_2eur", "customs_warehouse_050eur"],
-        default="standard_direct_2eur",
-        help="Delegated Reg (EU) 2026/2152 UHF rate: standard_direct_2eur (EUR 2.00/item default) or customs_warehouse_050eur (EUR 0.50/item).",
-    )
     peu.add_argument("--out-csv", default=None)
     peu.add_argument("--out-json", default=None)
     peu.add_argument("--full-json", action="store_true")

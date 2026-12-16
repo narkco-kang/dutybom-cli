@@ -36,10 +36,26 @@ def _ensure_core_importable() -> Path:
 _ensure_core_importable()
 
 from dutybom_core.eu2026_uhf_engine import (  # noqa: E402
-    _resolve_uhf_regime,
     audit_eu2026_csv,
     audit_eu2026_orders,
 )
+
+# Conservative single-object Apify Dataset payload ceiling (8 MiB < Apify's 9 MB limit)
+MAX_DATASET_ITEM_BYTES = 8 * 1024 * 1024
+DATASET_ENVELOPE_MARGIN_BYTES = 4096
+
+
+def _assert_dataset_payload_within_limit(payload: Dict[str, Any]) -> None:
+    """Validate serialized Dataset JSON size BEFORE incurring any Apify PPE charge."""
+    payload_bytes = len(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    )
+    if payload_bytes + DATASET_ENVELOPE_MARGIN_BYTES > MAX_DATASET_ITEM_BYTES:
+        raise ValueError(
+            f"Serialized Dataset report size ({payload_bytes:,} bytes) exceeds the safe Apify single-object "
+            f"Dataset limit ({MAX_DATASET_ITEM_BYTES:,} bytes / 8 MiB). Split your batch into smaller chunks "
+            f"so each run's serialized report stays <= 8 MiB (0 PPE charges incurred)."
+        )
 
 
 class PPEChargeAdapter:
@@ -87,31 +103,38 @@ async def execute_actor_payload(
     elif isinstance(raw_mode, str):
         mode = raw_mode.strip().lower()
     else:
-        raise ValueError(f"Unsupported mode: {raw_mode!r}. Expected 'orders_json' or 'batch_csv'.")
+        raise ValueError("Unsupported 'mode': expected 'orders_json' or 'batch_csv'.")
     if mode not in ("orders_json", "batch_csv"):
-        raise ValueError(f"Unsupported mode: {raw_mode!r}. Expected 'orders_json' or 'batch_csv'.")
+        raise ValueError("Unsupported 'mode': expected 'orders_json' or 'batch_csv'.")
 
     raw_period = actor_input.get("period_days", 30)
     if isinstance(raw_period, bool) or not isinstance(raw_period, int):
-        raise ValueError(f"period_days must be a positive integer (got {raw_period!r}).")
+        raise ValueError("period_days must be a positive integer.")
     period_days = raw_period
 
-    raw_uhf_regime = actor_input.get("uhf_regime", "standard_direct_2eur")
-    uhf_regime, _ = _resolve_uhf_regime(raw_uhf_regime)
+    if "uhf_regime" in actor_input and actor_input.get("uhf_regime") is not None:
+        raise ValueError(
+            "Unsupported input field 'uhf_regime': Commission Delegated Regulation (EU) 2026/2152 "
+            "(Article 1) establishes a uniform EUR 2.00/item Union Handling Fee."
+        )
 
     if mode == "batch_csv":
         csv_text = str(actor_input.get("csv_text") or "")
         if not csv_text.strip():
             raise ValueError("mode='batch_csv' requires non-empty 'csv_text'.")
-        output = audit_eu2026_csv(csv_text, period_days=period_days, uhf_regime=uhf_regime)
+        output = audit_eu2026_csv(csv_text, period_days=period_days)
+        # Enforce <= 8 MiB Dataset payload ceiling BEFORE charging PPE so undeliverable reports are never billed
+        _assert_dataset_payload_within_limit(output)
         await charger.charge("batch-eu-csv-audit", count=1)
     else:
         items = actor_input.get("items") or []
-        output = audit_eu2026_orders(items, period_days=period_days, uhf_regime=uhf_regime)
+        output = audit_eu2026_orders(items, period_days=period_days)
+        # Enforce <= 8 MiB Dataset payload ceiling BEFORE charging PPE so undeliverable reports are never billed
+        _assert_dataset_payload_within_limit(output)
         order_count = max(1, output["summary"]["total_orders"])
         await charger.charge("order-audit", count=order_count)
 
-    output["actor_meta"] = {
+    actor_meta = {
         "actor_name": "eu2026-uhf-auditor-mcp",
         "mcp_read_only_hint": False,
         "cloud_side_effects": ["apify_ppe_charge", "apify_dataset_write"],
@@ -124,6 +147,19 @@ async def execute_actor_payload(
         "ppe_charges": charger.ledger,
         "ppe_charge_limit_reached": charger.charge_limit_reached,
     }
+    total_charged = sum(int(entry.get("charged_count", 0)) for entry in charger.ledger)
+    if charger.charge_limit_reached and total_charged == 0:
+        return {
+            "status": "CHARGE_LIMIT_REACHED_UNPAID",
+            "message": (
+                "Apify Pay-Per-Event charge limit was reached with 0 billable events charged; "
+                "paid audit report withheld. Increase your Apify maxTotalChargeUsd limit or run the offline MIT CLI."
+            ),
+            "compliance": output["compliance"],
+            "actor_meta": actor_meta,
+        }
+
+    output["actor_meta"] = actor_meta
     return output
 
 
@@ -136,11 +172,21 @@ async def run_apify_cloud() -> None:
         result = await execute_actor_payload(actor_input, charger)
         await Actor.push_data(result)
         if charger.charge_limit_reached:
-            Actor.log.warning("Apify PPE event_charge_limit_reached=True; completed current calculation gracefully.")
+            Actor.log.warning("Apify PPE event_charge_limit_reached=True; see actor_meta and status in Dataset output.")
 
 
 def run_local_cli(input_path: str, output_path: str | None) -> Dict[str, Any]:
-    raw_text = Path(input_path).read_text(encoding="utf-8")
+    in_p = Path(input_path)
+    if output_path:
+        out_p = Path(output_path)
+        same_path = out_p.resolve() == in_p.resolve()
+        same_inode = out_p.exists() and in_p.exists() and os.path.samefile(out_p, in_p)
+        if same_path or same_inode:
+            raise ValueError(
+                f"--output ({output_path!r}) targets the same file as --input; "
+                f"refusing to overwrite source input JSON (fail-closed)."
+            )
+    raw_text = in_p.read_text(encoding="utf-8")
     actor_input = json.loads(raw_text)
     charger = PPEChargeAdapter(apify_actor=None)
     result = asyncio.run(execute_actor_payload(actor_input, charger))

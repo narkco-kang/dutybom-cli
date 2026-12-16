@@ -270,8 +270,8 @@
     <section id="tab-eu" class="tab-panel">
       <div class="grid">
         <div class="card col-12">
-          <h2>EU 2026 (€3/item Flat Duty + €2.00/€0.50 UHF) Parcel Consolidation Optimizer</h2>
-          <p class="sub">Models 2026-07-01 Council Reg (EU) 2026/382 (€3/item transitional flat duty on eligible &le; €150 consignments) + 2026-11-01 Commission Delegated Reg (EU) 2026/2152 Union Handling Fee (<strong>Standard Direct-Dispatch €2.00/item default</strong>, or <strong>€0.50/item</strong> for qualifying EU customs warehouse) + H7/H1 TARIC separation (omitted <code>declaration_type</code> defaults to <code>H1</code>; set <code>declaration_type=H7</code> for &le; €150 HS6-only grouping) &amp; PID/IOSS checks.</p>
+          <h2>EU 2026 (€3/item Flat Duty + €2/line UHF) Parcel Consolidation Optimizer</h2>
+          <p class="sub">Models 2026-07-01 Council Reg (EU) 2026/382 (€3/item transitional flat duty on eligible &le; €150 consignments) + 2026-11-01 Commission Delegated Reg (EU) 2026/2152 (Article 1: uniform €2.00/item Union Handling Fee) + H7/H1 TARIC separation (omitted <code>declaration_type</code> defaults to <code>H1</code>; set <code>declaration_type=H7</code> for &le; €150 HS6-only grouping) &amp; PID/IOSS checks.</p>
           <div class="alert" style="margin-top:0;margin-bottom:10px;">
             <strong>Hosted Data-Handling Notice:</strong> Clicking <em>Optimize EU Consolidation &amp; Savings</em> strips unused columns (such as <code>title</code>, <code>product_name</code>, and customer emails) client-side and transmits only the required audit columns &mdash; including <code>order_id</code>, <code>consignment_id</code>, <code>sku</code>, <code>pid</code>, <code>wco_hs6</code>, <code>origin_country</code>, <code>quantity</code>, <code>unit_value_eur</code>, optional <code>declaration_type</code>, and pseudonymized <code>ioss_number</code> &mdash; verbatim to this hosted backend (<code>https://dutybom.yuemishuma.com</code>, fallback <code>dutybom-web.onrender.com</code>) for stateless in-memory processing. <strong>Do NOT place personal emails or customer names inside <code>order_id</code>, <code>consignment_id</code>, <code>sku</code>, or <code>pid</code>.</strong> <strong>IOSS identifiers are validated and pseudonymized locally in your browser before upload</strong> (valid <code>IM##########</code> values are mapped per batch to non-echoing synthetic placeholders and invalid values are replaced with <code>INVALID_IOSS_REDACTED</code> &mdash; no raw IOSS values are transmitted). For raw-IOSS local audits or confidential order exports, run the <a href="https://github.com/narkco-kang/dutybom-cli" target="_blank" rel="noopener noreferrer" style="color:var(--accent);">offline MIT CLI</a> (<code>python3 cli/dutybom_cli.py eu-uhf</code>).
           </div>
@@ -279,12 +279,6 @@
             <button class="btn secondary small" onclick="loadSampleEuCsv()">Load Sample EU Multi-Variant Orders CSV</button>
             <label style="margin-left:8px;">Period (days):
               <input id="euPeriodDays" type="number" value="7" min="1" max="365" style="width:72px;margin-left:4px;" />
-            </label>
-            <label style="margin-left:8px;">UHF Regime:
-              <select id="euUhfRegime" style="margin-left:4px;">
-                <option value="standard_direct_2eur">Standard Direct-Dispatch (€2.00/item default)</option>
-                <option value="customs_warehouse_050eur">Qualifying EU Customs Warehouse (€0.50/item)</option>
-              </select>
             </label>
             <input type="file" id="euCsvFile" accept=".csv,text/csv" onchange="handleCsvUpload(event, 'euCsvInput')" />
             <span id="euSourceBadge" class="badge">Source: Manual input</span>
@@ -441,11 +435,9 @@ EU 2026 (€3+€2 UHF) MCP:      https://mcp.apify.com/?actors=dutybom/eu2026-u
     function getEuInputSnapshot() {
       const csvEl = document.getElementById("euCsvInput");
       const periodEl = document.getElementById("euPeriodDays");
-      const regimeEl = document.getElementById("euUhfRegime");
       return JSON.stringify({
         csv: csvEl ? csvEl.value : "",
-        period: periodEl ? periodEl.value : "",
-        uhf_regime: regimeEl ? regimeEl.value : "standard_direct_2eur"
+        period: periodEl ? periodEl.value : ""
       });
     }
 
@@ -575,10 +567,6 @@ EU 2026 (€3+€2 UHF) MCP:      https://mcp.apify.com/?actors=dutybom/eu2026-u
     if (euPeriodEl) {
       euPeriodEl.addEventListener("input", () => { invalidateEuBatch(); });
       euPeriodEl.addEventListener("change", () => { invalidateEuBatch(); });
-    }
-    const euUhfRegimeEl = document.getElementById("euUhfRegime");
-    if (euUhfRegimeEl) {
-      euUhfRegimeEl.addEventListener("change", () => { invalidateEuBatch(); });
     }
     syncSingleExportButton();
     syncBatchRunButtons();
@@ -880,6 +868,13 @@ EU 2026 (€3+€2 UHF) MCP:      https://mcp.apify.com/?actors=dutybom/eu2026-u
 
     // RFC-4180 CSV client-side column minimizer: canonicalizes & strips non-audit columns before hosted upload
     // Format-specific allowlists ensure summary-format BOMs never transmit component text fields or product/contact names.
+    const S232_SUMMARY_WEIGHT_COLS = new Set([
+      "steel_g", "aluminum_g", "copper_g", "other_metal_g", "non_metal_g",
+      "packaging_g", "accessory_g"
+    ]);
+    const S232_COMPONENT_ONLY_COLS = new Set([
+      "material_type", "weight_g", "part_name", "component_role", "quantity"
+    ]);
     const S232_SUMMARY_ALLOWED_CSV_COLS = new Set([
       "sku", "wco_hs6", "customs_value_usd", "section232_rate_pct", "applicable_metals",
       "aluminum_smelt_cast_country", "non_russian_aluminum_attested",
@@ -924,7 +919,8 @@ EU 2026 (€3+€2 UHF) MCP:      https://mcp.apify.com/?actors=dutybom/eu2026-u
     });
     const EU_IOSS_CSV_COLS = new Set(["ioss_number", "ioss"]);
     const EU_CONSIGNMENT_CSV_COLS = new Set(["consignment_id", "parcel_id", "shipment_id"]);
-    const EU_UNKNOWN_CONSIGNMENT_RE = /(consignment|parcel|shipment)/i;
+    const EU_UNKNOWN_CONSIGNMENT_RE = /(consign|parcel|shipment|tracking|waybill|awb|package|sub_?order|split_?ship|dispatch)/i;
+    const STRICT_HS_CODE_FORMAT_RE = /^[0-9]+(?:[.\-\s]+[0-9]+)*$/;
     const EU_IOSS_VALID_RE = /^IM[0-9]{10}$/i;
     const EU_IOSS_EMBEDDED_RE = /IM[0-9]{10}/i;
     const EU_IOSS_INVALID_REDACTED = "INVALID_IOSS_REDACTED";
@@ -1076,11 +1072,33 @@ EU 2026 (€3+€2 UHF) MCP:      https://mcp.apify.com/?actors=dutybom/eu2026-u
         headerMeta.push({ idx, rawH, norm, canonical });
       }
 
-      const effectiveAllowedSet = s232FormatSpecific
-        ? (("material_type" in seenCanonical && "weight_g" in seenCanonical)
+      let effectiveAllowedSet = allowedSet;
+      if (s232FormatSpecific) {
+        const canonicalKeys = Object.keys(seenCanonical);
+        const hasSummaryWeightCols = canonicalKeys.some(k => S232_SUMMARY_WEIGHT_COLS.has(k));
+        const hasComponentCols = canonicalKeys.some(k => S232_COMPONENT_ONLY_COLS.has(k));
+        if (hasSummaryWeightCols && hasComponentCols) {
+          return {
+            csv: "",
+            strippedColumns: [],
+            noAllowedColumns: false,
+            malformed: true,
+            error: "Mixed summary and component BOM columns are not allowed (fail-closed): provide either summary weight columns (steel_g/aluminum_g/copper_g/non_metal_g) OR component-level columns (material_type + weight_g), never both."
+          };
+        }
+        if (hasComponentCols && !("material_type" in seenCanonical && "weight_g" in seenCanonical)) {
+          return {
+            csv: "",
+            strippedColumns: [],
+            noAllowedColumns: false,
+            malformed: true,
+            error: "Incomplete component-level BOM CSV (fail-closed): component-level BOMs must include both 'material_type' and 'weight_g' columns."
+          };
+        }
+        effectiveAllowedSet = hasComponentCols
           ? S232_COMPONENT_ALLOWED_CSV_COLS
-          : S232_SUMMARY_ALLOWED_CSV_COLS)
-        : allowedSet;
+          : S232_SUMMARY_ALLOWED_CSV_COLS;
+      }
 
       const keepCols = [];
       const iossIdxSet = new Set();
@@ -1217,14 +1235,23 @@ EU 2026 (€3+€2 UHF) MCP:      https://mcp.apify.com/?actors=dutybom/eu2026-u
         }
         if (rowIdx > 0 && requireValidWcoHs6 && wcoHs6ColIdx !== -1) {
           const hsRaw = String(r[wcoHs6ColIdx] !== undefined ? r[wcoHs6ColIdx] : "").trim();
-          const hsDigits = hsRaw.replace(/\D/g, "");
-          if (!hsRaw || hsDigits.length < 6) {
+          if (!hsRaw || !STRICT_HS_CODE_FORMAT_RE.test(hsRaw)) {
             return {
               csv: "",
               strippedColumns: [],
               noAllowedColumns: false,
               malformed: true,
-              error: `Missing or invalid 'wco_hs6' at data row ${rowIdx}: explicit 6-digit WCO HS reference is required.`
+              error: `Missing or invalid 'wco_hs6' at data row ${rowIdx}: expected digits with optional '.', '-', or spaces only (6 to 10 digits; letters and annotations are rejected).`
+            };
+          }
+          const hsDigits = hsRaw.replace(/[.\-\s]+/g, "");
+          if (hsDigits.length < 6 || hsDigits.length > 10) {
+            return {
+              csv: "",
+              strippedColumns: [],
+              noAllowedColumns: false,
+              malformed: true,
+              error: `Missing or invalid 'wco_hs6' at data row ${rowIdx}: expected a 6-to-10 digit WCO HS / CN / TARIC code.`
             };
           }
         }
@@ -1389,14 +1416,11 @@ EU 2026 (€3+€2 UHF) MCP:      https://mcp.apify.com/?actors=dutybom/eu2026-u
       }
       const csv_text = minimized.csv;
       const period_days = Number(document.getElementById("euPeriodDays").value || 30);
-      const uhf_regime = document.getElementById("euUhfRegime")
-        ? document.getElementById("euUhfRegime").value
-        : "standard_direct_2eur";
       try {
         const resp = await fetch("/api/eu-uhf", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ csv_text, period_days, uhf_regime, clickwrap_accepted: true })
+          body: JSON.stringify({ csv_text, period_days, clickwrap_accepted: true })
         });
         if (isStale()) return;
         const data = await resp.json();
@@ -1434,7 +1458,7 @@ EU 2026 (€3+€2 UHF) MCP:      https://mcp.apify.com/?actors=dutybom/eu2026-u
             <div class="kpi"><div class="k">IOSS Issues</div><div class="v" style="color:var(--warn)">${escHtml(s.orders_with_missing_or_invalid_ioss)}</div></div>
           </div>
           <div class="alert" style="margin-top:0;margin-bottom:10px;">
-            <strong>Modeled Scenario Assumptions:</strong> ${escHtml(data.model_disclaimer || "Council Reg (EU) 2026/382 (€3/item transitional duty from 2026-07-01 on eligible <= €150 consignments) + Commission Delegated Reg (EU) 2026/2152 (Standard Direct-Dispatch €2.00/item default, or €0.50/item for qualifying EU customs warehouse via uhf_regime='customs_warehouse_050eur'); omitted declaration_type defaults to H1 across all consignments (explicit declaration_type='H7' enables <= €150 HS6-only grouping and H7 is rejected above €150), distinct TARIC subheadings are never merged, and H1 requires 10-digit TARIC matching.")}
+            <strong>Modeled Scenario Assumptions:</strong> ${escHtml(data.model_disclaimer || "Council Reg (EU) 2026/382 (€3/item transitional duty from 2026-07-01 on eligible <= €150 consignments) + Commission Delegated Reg (EU) 2026/2152 (Article 1: uniform €2.00/item Union Handling Fee from 2026-11-01); omitted declaration_type defaults to H1 across all consignments (explicit declaration_type='H7' enables <= €150 HS6-only grouping and H7 is rejected above €150), distinct TARIC subheadings are never merged, and H1 requires 10-digit TARIC matching.")}
           </div>
           <div class="sha">output_sha256: ${escHtml(data.reproducibility.output_sha256)}</div>
           <div class="table-wrap">

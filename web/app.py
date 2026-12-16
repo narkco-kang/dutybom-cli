@@ -191,9 +191,16 @@ class DutyBOMRequestHandler(BaseHTTPRequestHandler):
         try:
             body = self._read_json_body()
 
+            if path in ("/api/section232", "/api/section232/batch", "/api/eu-uhf", "/api/bigquery-sql"):
+                if body.get("clickwrap_accepted") is not True:
+                    raise ValueError(
+                        "Mandatory clickwrap acknowledgement required: pass 'clickwrap_accepted': true "
+                        "(literal JSON boolean) confirming informational 6-digit WCO HS engineering use only (fail-closed)."
+                    )
+
             if path == "/api/section232":
                 result = audit_single_bom_response(body)
-                result["clickwrap_acknowledged"] = bool(body.get("clickwrap_accepted", False))
+                result["clickwrap_acknowledged"] = True
                 self._send_json(HTTPStatus.OK, result)
                 return
 
@@ -207,26 +214,23 @@ class DutyBOMRequestHandler(BaseHTTPRequestHandler):
                     target_ratio_pct=_safe_float(body, "target_ratio_pct", 14.5),
                     polymer_density_ratio=_safe_float(body, "polymer_density_ratio", 0.45),
                 )
-                result["clickwrap_acknowledged"] = bool(body.get("clickwrap_accepted", False))
+                result["clickwrap_acknowledged"] = True
                 self._send_json(HTTPStatus.OK, result)
                 return
 
             if path == "/api/eu-uhf":
                 period_days = _safe_int(body, "period_days", 30)
-                raw_uhf_regime = body.get("uhf_regime", "standard_direct_2eur")
-                if raw_uhf_regime is None or raw_uhf_regime == "":
-                    uhf_regime = "standard_direct_2eur"
-                elif isinstance(raw_uhf_regime, str):
-                    uhf_regime = raw_uhf_regime
-                else:
-                    raise ValueError(f"Field 'uhf_regime' must be a string (got {raw_uhf_regime!r}).")
+                if "uhf_regime" in body and body.get("uhf_regime") is not None:
+                    raise ValueError(
+                        "Unsupported parameter 'uhf_regime': Commission Delegated Regulation (EU) 2026/2152 "
+                        "(Article 1) establishes a uniform EUR 2.00/item Union Handling Fee."
+                    )
                 if "csv_text" in body and body["csv_text"] is not None and body["csv_text"] != "":
                     if not isinstance(body["csv_text"], str):
                         raise ValueError("Field 'csv_text' must be a string.")
                     result = audit_eu2026_csv(
                         body["csv_text"],
                         period_days=period_days,
-                        uhf_regime=uhf_regime,
                     )
                 else:
                     items = body.get("items")
@@ -235,9 +239,8 @@ class DutyBOMRequestHandler(BaseHTTPRequestHandler):
                     result = audit_eu2026_orders(
                         items,
                         period_days=period_days,
-                        uhf_regime=uhf_regime,
                     )
-                result["clickwrap_acknowledged"] = bool(body.get("clickwrap_accepted", False))
+                result["clickwrap_acknowledged"] = True
                 self._send_json(HTTPStatus.OK, result)
                 return
 
@@ -252,7 +255,7 @@ class DutyBOMRequestHandler(BaseHTTPRequestHandler):
                     result = build_bigquery_citation_tree_sql(pub)
                 else:
                     result = build_bigquery_usre_family_sql(pub)
-                result["clickwrap_acknowledged"] = bool(body.get("clickwrap_accepted", False))
+                result["clickwrap_acknowledged"] = True
                 self._send_json(HTTPStatus.OK, result)
                 return
 

@@ -1,5 +1,5 @@
-# Controlled production deployment: autoDeploy is disabled so Render production
-# deploys are manually triggered only after L1+L2+L3 external_release approval.
+# Render Blueprint service specification: autoDeploy is set to false to disable
+# automatic Git-push deploys on this service (Blueprint syncs remain controlled in Render Dashboard).
 services:
   - type: web
     name: dutybom-web

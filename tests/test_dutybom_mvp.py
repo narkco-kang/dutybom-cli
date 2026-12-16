@@ -151,10 +151,19 @@ class TestSection232Engine(unittest.TestCase):
             sku="TRUNC-10",
             wco_hs6="8518.22.00.20",
             aluminum_g=50,
+            aluminum_smelt_cast_country="CN",
             non_metal_g=950,
         )
         self.assertEqual(res["wco_hs6_reference"], "851822")
         self.assertTrue(any("HQ H350722" in w for w in res["anti_cheat_warnings"]))
+        # L3 v15 P1-2: Raw 8/10-digit input code MUST NOT survive in JSON or CSV exported warnings
+        self.assertNotIn("8518.22.00.20", json.dumps(res))
+        self.assertNotIn("8518220020", json.dumps(res))
+        batch_res = audit_batch_bom_csv(
+            "sku,wco_hs6,steel_g,non_metal_g\nTRUNC-B,8518.22.00.20,50,950\n"
+        )
+        self.assertNotIn("8518.22.00.20", batch_res["audit_csv"])
+        self.assertNotIn("8518220020", batch_res["audit_csv"])
 
     def test_weight_reduction_simulator_exact_math(self) -> None:
         # 180g metal / 900g device = 20%, target 14.5%, k_poly = 0.45, CV=$48, rate=25% => $12/unit, $12,000/1k
@@ -375,6 +384,99 @@ class TestApifyActorsAndCLI(unittest.TestCase):
             self.assertTrue(out_csv.exists())
             self.assertIn("DutyBOM.dev", out_csv.read_text(encoding="utf-8"))
 
+            # L3 v15 P2 & L3 v16 P2: CLI batch-csv and eu-uhf MUST refuse --out-csv / --out-json overwriting
+            # --csv input, both by identical path AND via a differently-named hard link to the same inode
+            src_bom = Path(td) / "source_bom.csv"
+            orig_bom_txt = "sku,wco_hs6,steel_g,non_metal_g\nSAFE-1,851822,50,950\n"
+            src_bom.write_text(orig_bom_txt, encoding="utf-8")
+            hl_bom = Path(td) / "hardlink_bom_alias.csv"
+            os.link(src_bom, hl_bom)
+            for target_out in (src_bom, hl_bom):
+                p_ow_bom = subprocess.run(
+                    [sys.executable, str(cli), "batch-csv", "--csv", str(src_bom), "--out-csv", str(target_out)],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(p_ow_bom.returncode, 0)
+                self.assertIn("refusing to overwrite target file", p_ow_bom.stderr)
+                self.assertEqual(src_bom.read_text(encoding="utf-8"), orig_bom_txt)
+
+            # L3 v19 P2: --out-csv and --out-json resolving to the same file (or hard link) MUST fail closed
+            same_out = Path(td) / "same_artifact.out"
+            p_same_bom = subprocess.run(
+                [
+                    sys.executable,
+                    str(cli),
+                    "batch-csv",
+                    "--csv",
+                    str(src_bom),
+                    "--out-csv",
+                    str(same_out),
+                    "--out-json",
+                    str(same_out),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(p_same_bom.returncode, 0)
+            self.assertIn("refusing to overwrite target file", p_same_bom.stderr)
+
+            src_eu = Path(td) / "source_eu.csv"
+            orig_eu_txt = (
+                "order_id,declaration_type,sku,wco_hs6,origin_country,quantity,unit_value_eur\n"
+                "EU-1,H7,S1,610910,CN,1,20.00\n"
+            )
+            src_eu.write_text(orig_eu_txt, encoding="utf-8")
+            hl_eu = Path(td) / "hardlink_eu_alias.csv"
+            os.link(src_eu, hl_eu)
+            for target_out in (src_eu, hl_eu):
+                p_ow_eu = subprocess.run(
+                    [sys.executable, str(cli), "eu-uhf", "--csv", str(src_eu), "--out-csv", str(target_out)],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(p_ow_eu.returncode, 0)
+                self.assertIn("refusing to overwrite target file", p_ow_eu.stderr)
+                self.assertEqual(src_eu.read_text(encoding="utf-8"), orig_eu_txt)
+
+            p_same_eu = subprocess.run(
+                [
+                    sys.executable,
+                    str(cli),
+                    "eu-uhf",
+                    "--csv",
+                    str(src_eu),
+                    "--out-csv",
+                    str(same_out),
+                    "--out-json",
+                    str(same_out),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(p_same_eu.returncode, 0)
+            self.assertIn("refusing to overwrite target file", p_same_eu.stderr)
+
+            # L3 v19 P2: Both Actor local runners MUST refuse --output overwriting --input (same path or hard link)
+            for actor_rel, sample_rel in (
+                ("actors/section232-bom-mcp/main.py", "actors/section232-bom-mcp/sample_input.json"),
+                ("actors/eu2026-uhf-auditor-mcp/main.py", "actors/eu2026-uhf-auditor-mcp/sample_input.json"),
+            ):
+                actor_in = Path(td) / f"in_{Path(actor_rel).parent.name}.json"
+                orig_in_txt = (REPO_ROOT / sample_rel).read_text(encoding="utf-8")
+                actor_in.write_text(orig_in_txt, encoding="utf-8")
+                actor_hl = Path(td) / f"hl_{Path(actor_rel).parent.name}.json"
+                os.link(actor_in, actor_hl)
+                for target_out in (actor_in, actor_hl):
+                    p_act = subprocess.run(
+                        [sys.executable, str(REPO_ROOT / actor_rel), "--input", str(actor_in), "--output", str(target_out)],
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertNotEqual(p_act.returncode, 0)
+                    self.assertIn("refusing to overwrite source input JSON", p_act.stderr)
+                    self.assertEqual(actor_in.read_text(encoding="utf-8"), orig_in_txt)
+
         p3 = subprocess.run(
             [sys.executable, str(cli), "bigquery-sql", "--publication", "US-10456789-B2"],
             capture_output=True,
@@ -447,6 +549,7 @@ class TestLocalWebServerAndComplianceGuard(unittest.TestCase):
                 f"{base}/api/section232",
                 data=json.dumps(
                     {
+                        "clickwrap_accepted": True,
                         "sku": "HTTP-TEST-01",
                         "wco_hs6": "851822",
                         "aluminum_g": 180,
@@ -463,6 +566,7 @@ class TestLocalWebServerAndComplianceGuard(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 body = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(body["compliance"]["brand"], "DutyBOM.dev")
+                self.assertTrue(body["clickwrap_acknowledged"])
                 self.assertFalse(body["result"]["exempt_9903_82_03"])
                 self.assertAlmostEqual(body["result"]["metal_weight_ratio_pct"], 20.0, places=4)
 
@@ -470,7 +574,7 @@ class TestLocalWebServerAndComplianceGuard(unittest.TestCase):
             sample_bom = (REPO_ROOT / "samples" / "sample_bom_batch.csv").read_text(encoding="utf-8")
             req_batch = urllib.request.Request(
                 f"{base}/api/section232/batch",
-                data=json.dumps({"csv_text": sample_bom}).encode("utf-8"),
+                data=json.dumps({"clickwrap_accepted": True, "csv_text": sample_bom}).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
@@ -483,7 +587,7 @@ class TestLocalWebServerAndComplianceGuard(unittest.TestCase):
             sample_eu = (REPO_ROOT / "samples" / "sample_eu_orders.csv").read_text(encoding="utf-8")
             req_eu = urllib.request.Request(
                 f"{base}/api/eu-uhf",
-                data=json.dumps({"csv_text": sample_eu, "period_days": 7}).encode("utf-8"),
+                data=json.dumps({"clickwrap_accepted": True, "csv_text": sample_eu, "period_days": 7}).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
@@ -492,29 +596,18 @@ class TestLocalWebServerAndComplianceGuard(unittest.TestCase):
                 body = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(body["summary"]["batch_full_line_savings_eur"], 15.0)
                 self.assertEqual(body["summary"]["eliminated_redundant_lines"], 3)
-                self.assertEqual(body["summary"]["uhf_regime"], "standard_direct_2eur")
                 self.assertEqual(body["summary"]["uhf_rate_eur_per_item"], 2.0)
 
-            # 3b. POST /api/eu-uhf with customs_warehouse_050eur (EUR 0.50/item) & invalid uhf_regime (HTTP 400)
-            req_eu_cw = urllib.request.Request(
-                f"{base}/api/eu-uhf",
-                data=json.dumps(
-                    {"csv_text": sample_eu, "period_days": 7, "uhf_regime": "customs_warehouse_050eur"}
-                ).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with opener.open(req_eu_cw, timeout=5) as resp:
-                self.assertEqual(resp.status, 200)
-                body = json.loads(resp.read().decode("utf-8"))
-                self.assertEqual(body["summary"]["uhf_regime"], "customs_warehouse_050eur")
-                self.assertEqual(body["summary"]["uhf_rate_eur_per_item"], 0.5)
-                self.assertEqual(body["summary"]["batch_full_line_savings_eur"], 10.5)  # 3 * (3.00 + 0.50)
-
+            # 3b. L3 v16 P0-1: Unsupported uhf_regime (e.g. nonexistent EUR 0.50 warehouse rate) rejected with HTTP 400
             req_eu_bad_regime = urllib.request.Request(
                 f"{base}/api/eu-uhf",
                 data=json.dumps(
-                    {"csv_text": sample_eu, "period_days": 7, "uhf_regime": "invalid_regime"}
+                    {
+                        "clickwrap_accepted": True,
+                        "csv_text": sample_eu,
+                        "period_days": 7,
+                        "uhf_regime": "customs_warehouse_050eur",
+                    }
                 ).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",
@@ -527,7 +620,9 @@ class TestLocalWebServerAndComplianceGuard(unittest.TestCase):
             # 4. POST /api/bigquery-sql
             req_bq = urllib.request.Request(
                 f"{base}/api/bigquery-sql",
-                data=json.dumps({"publication_number": "US-RE48123-E1", "mode": "usre-family"}).encode("utf-8"),
+                data=json.dumps(
+                    {"clickwrap_accepted": True, "publication_number": "US-RE48123-E1", "mode": "usre-family"}
+                ).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
@@ -719,11 +814,48 @@ class TestSecurityAndBoundaryRegressions(unittest.TestCase):
             bad_requests = [
                 ("/api/section232", b"[1, 2, 3]"),
                 ("/api/section232", b"null"),
-                ("/api/section232", json.dumps({"wco_hs6": "851822", "steel_g": "NaN", "non_metal_g": 100}).encode()),
-                ("/api/section232", json.dumps({"wco_hs6": "851822", "steel_g": 10, "non_metal_g": 90, "customs_value_usd": -50}).encode()),
-                ("/api/section232/batch", json.dumps({"csv_text": "sku,non_metal_g\nA,100", "section232_rate_pct": None}).encode()),
-                ("/api/eu-uhf", json.dumps({"items": [], "period_days": None}).encode()),
+                (
+                    "/api/section232",
+                    json.dumps(
+                        {"clickwrap_accepted": True, "wco_hs6": "851822", "steel_g": "NaN", "non_metal_g": 100}
+                    ).encode(),
+                ),
+                (
+                    "/api/section232",
+                    json.dumps(
+                        {
+                            "clickwrap_accepted": True,
+                            "wco_hs6": "851822",
+                            "steel_g": 10,
+                            "non_metal_g": 90,
+                            "customs_value_usd": -50,
+                        }
+                    ).encode(),
+                ),
+                (
+                    "/api/section232/batch",
+                    json.dumps(
+                        {"clickwrap_accepted": True, "csv_text": "sku,non_metal_g\nA,100", "section232_rate_pct": None}
+                    ).encode(),
+                ),
+                (
+                    "/api/eu-uhf",
+                    json.dumps({"clickwrap_accepted": True, "items": [], "period_days": None}).encode(),
+                ),
             ]
+            # L3 v15 P1-1: Server-side literal boolean clickwrap_accepted=True gate across ALL 4 POST endpoints
+            valid_bodies = {
+                "/api/section232": {"sku": "CW-1", "wco_hs6": "851822", "steel_g": 10, "non_metal_g": 90},
+                "/api/section232/batch": {"csv_text": "sku,wco_hs6,steel_g,non_metal_g\nCW-1,851822,10,90\n"},
+                "/api/eu-uhf": {
+                    "csv_text": "order_id,declaration_type,sku,wco_hs6,origin_country,quantity,unit_value_eur\nO1,H7,S1,610910,CN,1,20\n"
+                },
+                "/api/bigquery-sql": {"publication_number": "US-RE48123-E1", "mode": "usre-family"},
+            }
+            for ep, base_body in valid_bodies.items():
+                bad_requests.append((ep, json.dumps(base_body).encode()))  # missing clickwrap_accepted
+                for bad_cw in (False, "false", "true", 1):
+                    bad_requests.append((ep, json.dumps({**base_body, "clickwrap_accepted": bad_cw}).encode()))
             for endpoint, payload in bad_requests:
                 req = urllib.request.Request(
                     f"{base}{endpoint}",
@@ -789,11 +921,11 @@ class TestSecurityAndBoundaryRegressions(unittest.TestCase):
         with self.assertRaises(ValueError):
             calculate_section232_sku(sku="BAD-TARGET", wco_hs6="851822", steel_g=20, non_metal_g=80, target_ratio_pct=15.0)
 
-        # 6. P2-1 & P2-2 warnings: malformed wco_hs6 triggers UNVERIFIED_SCOPE (no false exemption),
-        #    and on a verified reference HS6 with another covered metal present, 9903.82.01 is NOT recommended
+        # 6. P2-1 & P2-2 warnings: short numeric wco_hs6 (<4 digits) triggers UNVERIFIED_SCOPE (no false exemption),
+        #    and L3 v21 P0-3: non-numeric/annotated HS codes fail closed with ValueError (never silently strip letters!)
         res_warn = calculate_section232_sku(
             sku="WARN-CHECK",
-            wco_hs6="invalid",
+            wco_hs6="85",
             steel_g=0,
             aluminum_g=50,
             non_metal_g=950,
@@ -805,6 +937,17 @@ class TestSecurityAndBoundaryRegressions(unittest.TestCase):
         self.assertFalse(res_warn["exempt_9903_82_03"])
         self.assertIn("UNVERIFIED_SCOPE", res_warn["suggested_ch99_reference"])
 
+        for bad_hs in ("invalid", "8504.40 (TBD)", "6109100010 / classification pending", "851822?"):
+            with self.assertRaises(ValueError):
+                calculate_section232_sku(sku="BAD-HS", wco_hs6=bad_hs, steel_g=10, non_metal_g=990)
+            with self.assertRaises(ValueError):
+                audit_batch_bom_csv(f"sku,wco_hs6,steel_g,non_metal_g\nBAD-HS,{bad_hs},10,990\n")
+
+        for good_hs in ("8504.40.95", "8504-40-95", "8504 40 95"):
+            ok_hs = calculate_section232_sku(sku="GOOD-HS", wco_hs6=good_hs, steel_g=10, non_metal_g=990)
+            self.assertEqual(ok_hs["wco_hs6_reference"], "850440")
+            self.assertTrue(ok_hs["exempt_9903_82_03"])
+
         res_ref_other_metal = calculate_section232_sku(
             sku="REF-OTHER-METAL",
             wco_hs6="851822",
@@ -815,8 +958,31 @@ class TestSecurityAndBoundaryRegressions(unittest.TestCase):
             aluminum_smelt_cast_country="CN",
         )
         self.assertTrue(any("OTHER_ANNEX_IV_METAL_PRESENT" in w for w in res_ref_other_metal["anti_cheat_warnings"]))
+        self.assertTrue(
+            any("CUSTOM_APPLICABLE_METALS_NARROWER_THAN_REFERENCE_MODEL" in w for w in res_ref_other_metal["anti_cheat_warnings"])
+        )
+        self.assertEqual(res_ref_other_metal["scope_status"], "UNVERIFIED_CUSTOM_METAL_OVERRIDE")
+        self.assertEqual(res_ref_other_metal["status"], "INDETERMINATE_UNVERIFIED_METAL_SCOPE_OVERRIDE")
+        self.assertFalse(res_ref_other_metal["exempt_9903_82_03"])
         self.assertNotEqual(res_ref_other_metal["suggested_ch99_reference"], "9903.82.01")
-        self.assertEqual(res_ref_other_metal["suggested_ch99_reference"], "9903.82.03")
+        self.assertNotEqual(res_ref_other_metal["suggested_ch99_reference"], "9903.82.03")
+
+        # L3 v19 P0: Narrowing applicable_metals (e.g., copper-only on 851822 with 200g steel + 10g copper)
+        # MUST NOT produce REFERENCE_ANNEX_IV_MODEL or PASS_9903_82_03_SAFE_HARBOR, and MUST warn in exported CSV
+        narrow_batch = audit_batch_bom_csv(
+            "sku,wco_hs6,steel_g,copper_g,non_metal_g,applicable_metals\n"
+            "NARROW-OVR,851822,200,10,790,copper\n"
+        )
+        r_narrow = narrow_batch["results"][0]
+        self.assertEqual(r_narrow["scope_status"], "UNVERIFIED_CUSTOM_METAL_OVERRIDE")
+        self.assertEqual(r_narrow["status"], "INDETERMINATE_UNVERIFIED_METAL_SCOPE_OVERRIDE")
+        self.assertFalse(r_narrow["exempt_9903_82_03"])
+        self.assertTrue(
+            any("CUSTOM_APPLICABLE_METALS_NARROWER_THAN_REFERENCE_MODEL" in w for w in r_narrow["anti_cheat_warnings"])
+        )
+        self.assertIn("CUSTOM_APPLICABLE_METALS_NARROWER_THAN_REFERENCE_MODEL", narrow_batch["audit_csv"])
+        self.assertEqual(narrow_batch["summary"]["pass_9903_82_03_count"], 0)
+        self.assertEqual(narrow_batch["summary"]["custom_metal_override_count"], 1)
 
         # 7. L3 v7 P1-1: explicit role="device" MUST NOT be falsely excluded by packaging name heuristics
         #    (e.g. "Carton cutter blade" 30g steel + 70g plastic => 30% FAIL, NOT 0% PASS)
@@ -996,6 +1162,52 @@ class TestSecurityAndBoundaryRegressions(unittest.TestCase):
                 "AL-CONF,851822,Frame,aluminum,50,device,US\n"
                 "AL-CONF,851822,Shell,plastic,950,device,RU\n"
             )
+
+        # 12. L3 v15 P0-1: Mixed summary + component BOM CSVs and incomplete component CSVs MUST fail closed
+        for mixed_or_incomplete_csv in (
+            "sku,wco_hs6,steel_g,non_metal_g,material_type,weight_g\nMIX-1,851822,200,800,plastic,800\n",
+            "sku,wco_hs6,steel_g,non_metal_g,part_name\nMIX-2,851822,200,800,Shell\n",
+            "sku,wco_hs6,material_type\nINC-1,851822,steel\n",
+            "sku,wco_hs6,weight_g\nINC-2,851822,500\n",
+        ):
+            with self.assertRaises(ValueError):
+                audit_batch_bom_csv(mixed_or_incomplete_csv)
+
+        # 13. L3 v16 P0-2: Mixed 'components' list + summary weight fields in single-SKU payload MUST fail closed
+        mixed_single_payload = {
+            "sku": "MIX-SINGLE-1",
+            "wco_hs6": "851822",
+            "steel_g": 30,
+            "non_metal_g": 100,
+            "components": [
+                {"name": "ABS Shell", "material_type": "plastic", "weight_g": 100, "component_role": "device"}
+            ],
+        }
+        with self.assertRaises(ValueError):
+            audit_single_bom_response(mixed_single_payload)
+
+        spec_s232_mix = importlib.util.spec_from_file_location(
+            "s232_actor_mixed_single_test",
+            REPO_ROOT / "actors" / "section232-bom-mcp" / "main.py",
+        )
+        mod_s232_mix = importlib.util.module_from_spec(spec_s232_mix)
+        assert spec_s232_mix and spec_s232_mix.loader
+        spec_s232_mix.loader.exec_module(mod_s232_mix)
+        mixed_single_charges = []
+
+        class _MixedSingleSpy:
+            async def charge(self, event_name: str, count: int = 1):
+                mixed_single_charges.append((event_name, count))
+                return None
+
+        with self.assertRaises(ValueError):
+            asyncio.run(
+                mod_s232_mix.execute_actor_payload(
+                    {"mode": "single", **mixed_single_payload},
+                    mod_s232_mix.PPEChargeAdapter(apify_actor=_MixedSingleSpy()),
+                )
+            )
+        self.assertEqual(len(mixed_single_charges), 0)
 
     def test_p1_3_eu2026_fractional_qty_conflicting_ioss_and_nan(self) -> None:
         # 1. Fractional quantity rejected (no silent int truncation)
@@ -1491,50 +1703,24 @@ class TestSecurityAndBoundaryRegressions(unittest.TestCase):
         self.assertEqual(o_exp_h7["eliminated_redundant_lines"], 1)
         self.assertEqual(o_exp_h7["full_line_consolidation_savings_eur"], 5.0)
 
-        # L3 v12 P0-3: Support EUR 2.00 standard direct-dispatch vs EUR 0.50 customs warehouse UHF regime
-        cw_items = [
-            {
-                "order_id": "ORD-CW-1",
-                "declaration_type": "H7",
-                "sku": "T1",
-                "wco_hs6": "610910",
-                "origin_country": "CN",
-                "quantity": 1,
-                "unit_value_eur": 20.0,
-                "pid": "123",
-                "ioss_number": "IM2760000123",
-            },
-            {
-                "order_id": "ORD-CW-1",
-                "declaration_type": "H7",
-                "sku": "T2",
-                "wco_hs6": "610910",
-                "origin_country": "CN",
-                "quantity": 1,
-                "unit_value_eur": 20.0,
-                "pid": "124",
-                "ioss_number": "IM2760000123",
-            },
-        ]
-        res_cw = audit_eu2026_orders(cw_items, uhf_regime="customs_warehouse_050eur")
-        self.assertEqual(res_cw["summary"]["uhf_regime"], "customs_warehouse_050eur")
-        self.assertEqual(res_cw["summary"]["uhf_rate_eur_per_item"], 0.5)
-        self.assertEqual(res_cw["orders"][0]["raw_uhf_eur"], 1.0)
-        self.assertEqual(res_cw["orders"][0]["optimized_uhf_eur"], 0.5)
-        self.assertEqual(res_cw["orders"][0]["raw_total_fee_eur"], 7.0)  # 2*(3.00+0.50)
-        self.assertEqual(res_cw["orders"][0]["optimized_total_fee_eur"], 3.5)  # 1*(3.00+0.50)
-        self.assertEqual(res_cw["orders"][0]["full_line_consolidation_savings_eur"], 3.5)
-        self.assertEqual(res_cw["orders"][0]["conservative_uhf_only_savings_eur"], 0.5)
+        # L3 v16 P0-1: Uniform EUR 2.00/item UHF strictly per Delegated Regulation (EU) 2026/2152 Article 1
+        # (NO EUR 0.50 customs warehouse exception anywhere in product code/docs; uhf_regime rejected with 0 PPE charges)
+        self.assertEqual(res_explicit_h7["summary"]["uhf_rate_eur_per_item"], 2.0)
+        for rel_check in (
+            "README.md",
+            "web/index.html",
+            "web/app.py",
+            "cli/dutybom_cli.py",
+            "dutybom_core/eu2026_uhf_engine.py",
+            "actors/eu2026-uhf-auditor-mcp/main.py",
+            "actors/eu2026-uhf-auditor-mcp/.actor/input_schema.json",
+            "actors/eu2026-uhf-auditor-mcp/server.json",
+        ):
+            txt = (REPO_ROOT / rel_check).read_text(encoding="utf-8")
+            self.assertNotIn("customs_warehouse_050eur", txt, f"Unsupported 0.50 regime found in {rel_check}")
+            self.assertNotIn("0.50", txt, f"Unsupported 0.50 rate claim found in {rel_check}")
 
-        with self.assertRaises(ValueError):
-            audit_eu2026_orders(cw_items, uhf_regime="unknown_regime")
-        with self.assertRaises(ValueError):
-            audit_eu2026_csv(
-                "order_id,sku,wco_hs6,origin_country,quantity,unit_value_eur\nO1,S1,610910,CN,1,20\n",
-                uhf_regime="unknown_regime",
-            )
-
-        # Verify EU Actor honors uhf_regime and rejects unknown uhf_regime with 0 PPE charges
+        # Verify EU Actor rejects unsupported uhf_regime with 0 PPE charges
         spec_eu_reg = importlib.util.spec_from_file_location(
             "eu_actor_uhf_regime_test",
             REPO_ROOT / "actors" / "eu2026-uhf-auditor-mcp" / "main.py",
@@ -1542,15 +1728,6 @@ class TestSecurityAndBoundaryRegressions(unittest.TestCase):
         mod_eu_reg = importlib.util.module_from_spec(spec_eu_reg)
         assert spec_eu_reg and spec_eu_reg.loader
         spec_eu_reg.loader.exec_module(mod_eu_reg)
-
-        cw_actor_out = asyncio.run(
-            mod_eu_reg.execute_actor_payload(
-                {"mode": "orders_json", "uhf_regime": "customs_warehouse_050eur", "items": cw_items},
-                mod_eu_reg.PPEChargeAdapter(apify_actor=None),
-            )
-        )
-        self.assertEqual(cw_actor_out["summary"]["uhf_rate_eur_per_item"], 0.5)
-        self.assertEqual(cw_actor_out["summary"]["batch_full_line_savings_eur"], 3.5)
 
         bad_regime_charges = []
 
@@ -1562,11 +1739,55 @@ class TestSecurityAndBoundaryRegressions(unittest.TestCase):
         with self.assertRaises(ValueError):
             asyncio.run(
                 mod_eu_reg.execute_actor_payload(
-                    {"mode": "orders_json", "uhf_regime": "bogus_rate", "items": cw_items},
+                    {
+                        "mode": "orders_json",
+                        "uhf_regime": "customs_warehouse_050eur",
+                        "items": [{**x, "declaration_type": "H7"} for x in low_val_base],
+                    },
                     mod_eu_reg.PPEChargeAdapter(apify_actor=_BadRegimeSpy()),
                 )
             )
         self.assertEqual(len(bad_regime_charges), 0)
+
+        # L3 v16 P1: Validation ValueError messages MUST NOT echo user order_id / raw input strings into cloud logs
+        secret_ioss_in_oid = "IM2760000123"
+        with self.assertRaises(ValueError) as ctx_missing_cid:
+            audit_eu2026_orders(
+                [
+                    {
+                        "order_id": secret_ioss_in_oid,
+                        "consignment_id": "CONS-OK",
+                        "declaration_type": "H7",
+                        "sku": "S1",
+                        "wco_hs6": "610910",
+                        "origin_country": "CN",
+                        "quantity": 1,
+                        "unit_value_eur": 20.0,
+                        "ioss_number": secret_ioss_in_oid,
+                    },
+                    {
+                        "order_id": secret_ioss_in_oid,
+                        "consignment_id": "",
+                        "declaration_type": "H7",
+                        "sku": "S2",
+                        "wco_hs6": "610910",
+                        "origin_country": "CN",
+                        "quantity": 1,
+                        "unit_value_eur": 20.0,
+                        "ioss_number": secret_ioss_in_oid,
+                    },
+                ]
+            )
+        self.assertNotIn(secret_ioss_in_oid, str(ctx_missing_cid.exception))
+
+        # L3 v16 P2: Public EU sample fixtures use explicitly synthetic IM0000000999 (NOT IM2760000123)
+        for fixture_rel in (
+            "samples/sample_eu_orders.csv",
+            "actors/eu2026-uhf-auditor-mcp/sample_input.json",
+        ):
+            ftxt = (REPO_ROOT / fixture_rel).read_text(encoding="utf-8")
+            self.assertIn("IM0000000999", ftxt)
+            self.assertNotIn("IM2760000123", ftxt)
 
         # L3 v13 P1: EU Actor & engine MUST fail closed (0 PPE charges, never written to report/Dataset)
         # when raw IOSS appears in sku, order_id, consignment_id, or pid
@@ -1690,20 +1911,296 @@ class TestSecurityAndBoundaryRegressions(unittest.TestCase):
             )
         self.assertEqual(len(ioss_leak_charges), 0)
 
-        # L3 v12 P2: EU input_schema.json clearly distinguishes Apify Cloud Run Input vs Apify Run Dataset Output
+        # L3 v20 P0: Strict RFC-4180 quoting & exact row-width enforcement in BOTH backend CSV parsers
+        # (unquoted 1,000, short rows, stray quotes, unclosed EOF quotes MUST fail closed with 0 PPE charges)
+        for bad_s232_malformed in (
+            "sku,wco_hs6,non_metal_g,steel_g\nSPK-1000,851822,900,1,000\n",
+            "sku,wco_hs6,non_metal_g,steel_g\nSPK-SHORT,851822,900\n",
+            'sku,wco_hs6,non_metal_g,steel_g\nSPK-"STRAY",851822,900,10\n',
+            'sku,wco_hs6,non_metal_g,steel_g\n"SPK-UNCLOSED,851822,900,10\n',
+        ):
+            with self.assertRaises(ValueError):
+                audit_batch_bom_csv(bad_s232_malformed)
+            with self.assertRaises(ValueError):
+                asyncio.run(
+                    mod_s232_empty.execute_actor_payload(
+                        {"mode": "batch_csv", "csv_text": bad_s232_malformed},
+                        mod_s232_empty.PPEChargeAdapter(apify_actor=_S232EmptySpy()),
+                    )
+                )
+        self.assertEqual(len(s232_empty_charges), 0)
+
+        for bad_eu_malformed in (
+            "order_id,declaration_type,sku,wco_hs6,origin_country,quantity,unit_value_eur\n"
+            "ORD-1000,H7,S1,610910,CN,1,1,000\n",
+            "order_id,declaration_type,sku,wco_hs6,origin_country,quantity,unit_value_eur\n"
+            "ORD-SHORT,H7,S1,610910,CN,1\n",
+            "order_id,declaration_type,sku,wco_hs6,origin_country,quantity,unit_value_eur\n"
+            'ORD-IM2760000123,H7,S1"BAD,610910,CN,1,20.00\n',
+            "order_id,declaration_type,sku,wco_hs6,origin_country,quantity,unit_value_eur\n"
+            '"ORD-IM2760000123,H7,S1,610910,CN,1,20.00\n',
+        ):
+            with self.assertRaises(ValueError) as ctx_eu_m:
+                audit_eu2026_csv(bad_eu_malformed)
+            self.assertNotIn("IM2760000123", str(ctx_eu_m.exception))
+            with self.assertRaises(ValueError):
+                asyncio.run(
+                    mod_eu_reg.execute_actor_payload(
+                        {"mode": "batch_csv", "csv_text": bad_eu_malformed},
+                        mod_eu_reg.PPEChargeAdapter(apify_actor=_IossLeakSpy()),
+                    )
+                )
+        self.assertEqual(len(ioss_leak_charges), 0)
+
+        # L3 v21 P0-2: Unknown parcel/consignment/shipment boundary keys MUST fail closed in BOTH CSV & JSON
+        # (0 PPE charges), while unrelated fields like shipping_eur still pass cleanly
+        for unknown_key in ("shipment_number", "parcel_no", "tracking_number", "waybill", "package_id"):
+            bad_boundary_csv = (
+                f"order_id,{unknown_key},declaration_type,sku,wco_hs6,origin_country,quantity,unit_value_eur\n"
+                f"ORD-1,P1,H7,S1,610910,CN,1,20.00\n"
+                f"ORD-1,P2,H7,S2,610910,CN,1,20.00\n"
+            )
+            with self.assertRaises(ValueError):
+                audit_eu2026_csv(bad_boundary_csv)
+            bad_boundary_items = [
+                {
+                    "order_id": "ORD-1",
+                    unknown_key: "P1",
+                    "declaration_type": "H7",
+                    "sku": "S1",
+                    "wco_hs6": "610910",
+                    "origin_country": "CN",
+                    "quantity": 1,
+                    "unit_value_eur": 20.0,
+                }
+            ]
+            with self.assertRaises(ValueError):
+                asyncio.run(
+                    mod_eu_reg.execute_actor_payload(
+                        {"mode": "orders_json", "items": bad_boundary_items},
+                        mod_eu_reg.PPEChargeAdapter(apify_actor=_IossLeakSpy()),
+                    )
+                )
+        self.assertEqual(len(ioss_leak_charges), 0)
+
+        # Non-boundary field shipping_eur MUST NOT false-positive
+        ok_shipping = audit_eu2026_orders(
+            [
+                {
+                    "order_id": "ORD-SHIP-OK",
+                    "declaration_type": "H7",
+                    "sku": "S1",
+                    "wco_hs6": "610910",
+                    "origin_country": "CN",
+                    "quantity": 1,
+                    "unit_value_eur": 20.0,
+                    "shipping_eur": 4.50,
+                }
+            ]
+        )
+        self.assertEqual(ok_shipping["summary"]["total_orders"], 1)
+
+        # L3 v21 P0-3: Malformed/annotated HS/TARIC codes MUST fail closed in EU engine & Actor (0 PPE charges),
+        # while clean formatted codes (dots, hyphens, spaces) still work and merge identically under H1
+        for bad_eu_hs in ("6109100010 / classification pending", "8504.40 (TBD)", "610910?"):
+            bad_hs_items = [
+                {
+                    "order_id": "ORD-BAD-HS",
+                    "declaration_type": "H1",
+                    "sku": "S1",
+                    "wco_hs6": bad_eu_hs,
+                    "origin_country": "CN",
+                    "quantity": 1,
+                    "unit_value_eur": 20.0,
+                }
+            ]
+            with self.assertRaises(ValueError) as ctx_bad_hs:
+                asyncio.run(
+                    mod_eu_reg.execute_actor_payload(
+                        {"mode": "orders_json", "items": bad_hs_items},
+                        mod_eu_reg.PPEChargeAdapter(apify_actor=_IossLeakSpy()),
+                    )
+                )
+            self.assertNotIn("classification pending", str(ctx_bad_hs.exception))
+        self.assertEqual(len(ioss_leak_charges), 0)
+
+        formatted_h1 = audit_eu2026_orders(
+            [
+                {
+                    "order_id": "ORD-FMT-H1",
+                    "declaration_type": "H1",
+                    "sku": "S1",
+                    "wco_hs6": "6109.10.00.10",
+                    "origin_country": "CN",
+                    "quantity": 1,
+                    "unit_value_eur": 20.0,
+                },
+                {
+                    "order_id": "ORD-FMT-H1",
+                    "declaration_type": "H1",
+                    "sku": "S2",
+                    "wco_hs6": "6109-10-00-10",
+                    "origin_country": "CN",
+                    "quantity": 1,
+                    "unit_value_eur": 20.0,
+                },
+                {
+                    "order_id": "ORD-FMT-H1",
+                    "declaration_type": "H1",
+                    "sku": "S3",
+                    "wco_hs6": "6109 10 00 10",
+                    "origin_country": "CN",
+                    "quantity": 1,
+                    "unit_value_eur": 20.0,
+                },
+            ]
+        )
+        self.assertEqual(formatted_h1["orders"][0]["consolidated_customs_lines"], 1)
+        self.assertEqual(formatted_h1["orders"][0]["eliminated_redundant_lines"], 2)
+
+        # L3 v21 P0-1: Oversized Apify Dataset payload (> MAX_DATASET_ITEM_BYTES = 8 MiB) MUST fail BEFORE charging
+        # in BOTH Section 232 and EU 2026 Actors (0 PPE charges, never pushed to Dataset)
+        for mod_obj, payload_obj, spy_list in (
+            (
+                mod_s232_empty,
+                {"mode": "single", "sku": "BIG-S232", "wco_hs6": "851822", "steel_g": 10, "non_metal_g": 90},
+                s232_empty_charges,
+            ),
+            (
+                mod_eu_reg,
+                {
+                    "mode": "orders_json",
+                    "items": [
+                        {
+                            "order_id": "BIG-EU-1",
+                            "declaration_type": "H7",
+                            "sku": "S1",
+                            "wco_hs6": "610910",
+                            "origin_country": "CN",
+                            "quantity": 1,
+                            "unit_value_eur": 20.0,
+                        }
+                    ],
+                },
+                ioss_leak_charges,
+            ),
+        ):
+            self.assertEqual(mod_obj.MAX_DATASET_ITEM_BYTES, 8 * 1024 * 1024)
+            orig_limit = mod_obj.MAX_DATASET_ITEM_BYTES
+            charges_before = len(spy_list)
+            try:
+                mod_obj.MAX_DATASET_ITEM_BYTES = 1024  # Force oversized condition cleanly & fast
+                with self.assertRaises(ValueError) as ctx_big:
+                    asyncio.run(
+                        mod_obj.execute_actor_payload(
+                            payload_obj,
+                            mod_obj.PPEChargeAdapter(
+                                apify_actor=_S232EmptySpy() if mod_obj is mod_s232_empty else _IossLeakSpy()
+                            ),
+                        )
+                    )
+                self.assertIn("8 MiB", str(ctx_big.exception))
+                self.assertEqual(len(spy_list), charges_before)
+            finally:
+                mod_obj.MAX_DATASET_ITEM_BYTES = orig_limit
+
+        # L3 v15 P0-2: Oversized 11-digit code MUST fail closed (never treated as valid TARIC10 for H1 merge!)
+        oversized_code_items = [
+            {
+                "order_id": "ORD-11DIG",
+                "declaration_type": "H1",
+                "sku": "S1",
+                "wco_hs6": "62031100101",
+                "origin_country": "CN",
+                "quantity": 1,
+                "unit_value_eur": 30.0,
+                "pid": "123",
+                "ioss_number": "IM2760000123",
+            },
+            {
+                "order_id": "ORD-11DIG",
+                "declaration_type": "H1",
+                "sku": "S2",
+                "wco_hs6": "62031100101",
+                "origin_country": "CN",
+                "quantity": 1,
+                "unit_value_eur": 30.0,
+                "pid": "124",
+                "ioss_number": "IM2760000123",
+            },
+        ]
+        with self.assertRaises(ValueError):
+            audit_eu2026_orders(oversized_code_items)
+
+        # L3 v15 P0-3: Conflicting JSON aliases (ioss + ioss_number, wco_hs6 + hs6, pid + ean, consignment_id + parcel_id)
+        # MUST fail closed BEFORE PPE billing (0 charges, 0 Dataset writes)
+        for alias_conflict_item in (
+            {
+                "order_id": "ORD-IOSS-ALIAS",
+                "declaration_type": "H7",
+                "sku": "MALFORMED-SHADOW",
+                "wco_hs6": "610910",
+                "origin_country": "CN",
+                "quantity": 1,
+                "unit_value_eur": 20.0,
+                "ioss_number": "IM2760000123",
+                "ioss": "MALFORMED-SHADOW",
+            },
+            {
+                "order_id": "ORD-HS-ALIAS",
+                "declaration_type": "H7",
+                "sku": "S1",
+                "wco_hs6": "610910",
+                "hs6": "620311",
+                "origin_country": "CN",
+                "quantity": 1,
+                "unit_value_eur": 20.0,
+            },
+            {
+                "order_id": "ORD-PID-ALIAS",
+                "declaration_type": "H7",
+                "sku": "S1",
+                "wco_hs6": "610910",
+                "origin_country": "CN",
+                "quantity": 1,
+                "unit_value_eur": 20.0,
+                "pid": "111",
+                "ean": "222",
+            },
+            {
+                "order_id": "ORD-CID-ALIAS",
+                "declaration_type": "H7",
+                "consignment_id": "C1",
+                "parcel_id": "",
+                "sku": "S1",
+                "wco_hs6": "610910",
+                "origin_country": "CN",
+                "quantity": 1,
+                "unit_value_eur": 20.0,
+            },
+        ):
+            with self.assertRaises(ValueError):
+                asyncio.run(
+                    mod_eu_reg.execute_actor_payload(
+                        {"mode": "orders_json", "items": [alias_conflict_item]},
+                        mod_eu_reg.PPEChargeAdapter(apify_actor=_IossLeakSpy()),
+                    )
+                )
+        self.assertEqual(len(ioss_leak_charges), 0)
+
+        # L3 v12 P2 & L3 v16 P0-1: EU input_schema.json clearly distinguishes Apify Cloud Run Input vs Dataset Output
+        # and does NOT expose unsupported uhf_regime / EUR 0.50 option
         eu_schema_obj = json.loads(
             (REPO_ROOT / "actors" / "eu2026-uhf-auditor-mcp" / ".actor" / "input_schema.json").read_text(
                 encoding="utf-8"
             )
         )
-        self.assertIn("uhf_regime", eu_schema_obj["properties"])
-        self.assertEqual(
-            eu_schema_obj["properties"]["uhf_regime"]["enum"],
-            ["standard_direct_2eur", "customs_warehouse_050eur"],
-        )
+        self.assertNotIn("uhf_regime", eu_schema_obj["properties"])
         self.assertIn("Apify Cloud Run Input", eu_schema_obj["description"])
         self.assertIn("Apify Run Dataset Output", eu_schema_obj["description"])
-        self.assertIn("NOT raw ioss_number, raw pid values, or raw submitted CSV", eu_schema_obj["description"])
+        self.assertIn("even if a user copies a barcode/PID into sku", eu_schema_obj["description"])
+        self.assertIn("even if a user duplicates a barcode/PID inside sku", eu_schema_obj["properties"]["items"]["description"])
+        self.assertIn("even if a user duplicates a barcode/PID inside sku", eu_schema_obj["properties"]["csv_text"]["description"])
 
         s232_schema_obj = json.loads(
             (REPO_ROOT / "actors" / "section232-bom-mcp" / ".actor" / "input_schema.json").read_text(
@@ -1712,6 +2209,15 @@ class TestSecurityAndBoundaryRegressions(unittest.TestCase):
         )
         self.assertIn("aluminum_smelt_cast_country", s232_schema_obj["properties"])
         self.assertIn("non_russian_aluminum_attested", s232_schema_obj["properties"])
+        # L3 v21 P1-1 & P0-1: Section 232 Actor input_schema discloses cloud Run Input, Dataset output, <= 8 MiB limit & offline CLI
+        self.assertIn("8 MiB", s232_schema_obj["description"])
+        self.assertIn("Apify Cloud", s232_schema_obj["description"])
+        self.assertIn("offline MIT CLI", s232_schema_obj["description"])
+        self.assertIn("Apify Cloud Run Input", s232_schema_obj["properties"]["product_name"]["description"])
+        self.assertIn("Apify Cloud Run Input", s232_schema_obj["properties"]["csv_text"]["description"])
+        self.assertIn("8 MiB", s232_schema_obj["properties"]["csv_text"]["description"])
+        self.assertIn("offline MIT CLI", s232_schema_obj["properties"]["csv_text"]["description"])
+        self.assertIn("8 MiB", eu_schema_obj["description"])
 
         # 4. P1-2: Unknown mode ("typo") in BOTH Apify Actors MUST raise ValueError with ZERO PPE charges
         for mod_name, rel_path, payload in (
@@ -1752,32 +2258,74 @@ class TestSecurityAndBoundaryRegressions(unittest.TestCase):
         self.assertIn("37 CFR § 11.14", cit_sql)
         self.assertIn("19 CFR § 111.1", cit_sql)
 
-        # Verify PPEChargeAdapter checks event_charge_limit_reached gracefully
-        spec = importlib.util.spec_from_file_location(
-            "s232_actor_main",
-            REPO_ROOT / "actors" / "section232-bom-mcp" / "main.py",
-        )
-        mod = importlib.util.module_from_spec(spec)
-        assert spec and spec.loader
-        spec.loader.exec_module(mod)
-
-        class _MockChargeResult:
+        # Verify PPEChargeAdapter handles BOTH partial-charge (charged_count=1 -> delivers report + warns)
+        # AND zero-charge budget cap (charged_count=0 -> withholds paid report, returns CHARGE_LIMIT_REACHED_UNPAID)
+        class _PartialLimitResult:
             event_charge_limit_reached = True
+            charged_count = 1
 
-        class _MockActor:
+        class _PartialLimitActor:
             async def charge(self, event_name: str, count: int = 1):
-                return _MockChargeResult()
+                return _PartialLimitResult()
 
-        charger = mod.PPEChargeAdapter(apify_actor=_MockActor())
-        out = asyncio.run(
-            mod.execute_actor_payload(
+        class _ZeroChargeLimitResult:
+            event_charge_limit_reached = True
+            charged_count = 0
+
+        class _ZeroChargeLimitActor:
+            async def charge(self, event_name: str, count: int = 1):
+                return _ZeroChargeLimitResult()
+
+        for mod_name, rel_path, sample_payload, paid_key in (
+            (
+                "s232_actor_ppe_limit_test",
+                REPO_ROOT / "actors" / "section232-bom-mcp" / "main.py",
                 {"mode": "single", "sku": "PPE-TEST", "wco_hs6": "851822", "steel_g": 10, "non_metal_g": 90},
-                charger,
-            )
-        )
-        self.assertTrue(charger.charge_limit_reached)
-        self.assertTrue(out["actor_meta"]["ppe_charge_limit_reached"])
-        self.assertTrue(out["actor_meta"]["ppe_charges"][0]["event_charge_limit_reached"])
+                "result",
+            ),
+            (
+                "eu_actor_ppe_limit_test",
+                REPO_ROOT / "actors" / "eu2026-uhf-auditor-mcp" / "main.py",
+                {
+                    "mode": "orders_json",
+                    "items": [
+                        {
+                            "order_id": "PPE-EU-1",
+                            "declaration_type": "H7",
+                            "sku": "S1",
+                            "wco_hs6": "610910",
+                            "origin_country": "CN",
+                            "quantity": 1,
+                            "unit_value_eur": 20.0,
+                        }
+                    ],
+                },
+                "orders",
+            ),
+        ):
+            spec = importlib.util.spec_from_file_location(mod_name, rel_path)
+            mod = importlib.util.module_from_spec(spec)
+            assert spec and spec.loader
+            spec.loader.exec_module(mod)
+
+            # Case A: partial charge (charged_count=1) with limit reached -> delivers paid report + warns
+            charger_partial = mod.PPEChargeAdapter(apify_actor=_PartialLimitActor())
+            out_partial = asyncio.run(mod.execute_actor_payload(sample_payload, charger_partial))
+            self.assertTrue(charger_partial.charge_limit_reached)
+            self.assertTrue(out_partial["actor_meta"]["ppe_charge_limit_reached"])
+            self.assertTrue(out_partial["actor_meta"]["ppe_charges"][0]["event_charge_limit_reached"])
+            self.assertIn(paid_key, out_partial)
+
+            # Case B: zero charge (charged_count=0) with limit reached -> withholds paid report!
+            charger_zero = mod.PPEChargeAdapter(apify_actor=_ZeroChargeLimitActor())
+            out_zero = asyncio.run(mod.execute_actor_payload(sample_payload, charger_zero))
+            self.assertTrue(charger_zero.charge_limit_reached)
+            self.assertEqual(out_zero.get("status"), "CHARGE_LIMIT_REACHED_UNPAID")
+            self.assertNotIn(paid_key, out_zero)
+            self.assertNotIn("audit_csv", out_zero)
+            self.assertIn("compliance", out_zero)
+            self.assertTrue(out_zero["actor_meta"]["ppe_charge_limit_reached"])
+            self.assertEqual(out_zero["actor_meta"]["ppe_charges"][0]["charged_count"], 0)
 
     def test_p0_eu_ioss_pseudonymization_backend_equivalence(self) -> None:
         node_bin = shutil.which("node")
@@ -1937,7 +2485,6 @@ const elements = {
   euExportCsvBtn: makeEl('euExportCsvBtn', { disabled: true }),
   euExportJsonBtn: makeEl('euExportJsonBtn', { disabled: true }),
   euPeriodDays: makeEl('euPeriodDays', { value: '7' }),
-  euUhfRegime: makeEl('euUhfRegime', { value: 'standard_direct_2eur' }),
 };
 const openedCalls = [];
 const fetchCalls = [];
@@ -2591,12 +3138,21 @@ vm.runInContext(scriptSrc, sandbox);
   assert.ok(elements.euBatchOut.innerHTML.includes('Conflicting CSV header aliases'));
 
   // 16. L3 v6 P0-3: Consignment boundary preservation in EU frontend sanitizer
-  // 16a. Unknown *consignment* header MUST fail closed locally (never silently dropped)
-  elements.euCsvInput.value = 'order_id,tracking_consignment,sku,wco_hs6,origin_country,quantity,unit_value_eur\n'
-    + 'ORD-1,TRK-1,S1,620140,CN,1,90.00\n';
+  // 16a. Unknown *consignment* / *shipment* / *tracking* header MUST fail closed locally (never silently dropped)
+  for (const badHdr of ['tracking_consignment', 'shipment_number', 'parcel_no', 'waybill']) {
+    elements.euCsvInput.value = `order_id,${badHdr},sku,wco_hs6,origin_country,quantity,unit_value_eur\n`
+      + 'ORD-1,TRK-1,S1,620140,CN,1,90.00\n';
+    await sandbox.runEuUhfAudit();
+    assert.strictEqual(fetchCalls.length, fetchCountBeforeDupHeaders, `Unknown boundary column ${badHdr} must fail closed locally`);
+    assert.ok(elements.euBatchOut.innerHTML.includes('Unrecognized consignment boundary column'));
+  }
+
+  // 16a-2. L3 v21 P0-3: Annotated/malformed HS code in EU CSV MUST fail closed locally (0 fetches)
+  elements.euCsvInput.value = 'order_id,declaration_type,sku,wco_hs6,origin_country,quantity,unit_value_eur\n'
+    + 'ORD-1,H1,S1,6109100010 / classification pending,CN,1,20.00\n';
   await sandbox.runEuUhfAudit();
-  assert.strictEqual(fetchCalls.length, fetchCountBeforeDupHeaders, 'Unknown consignment column must fail closed locally');
-  assert.ok(elements.euBatchOut.innerHTML.includes('Unrecognized consignment boundary column'));
+  assert.strictEqual(fetchCalls.length, fetchCountBeforeDupHeaders, 'Annotated HS code must fail closed locally');
+  assert.ok(elements.euBatchOut.innerHTML.includes('letters and annotations are rejected'));
 
   // 16b. Empty consignment_id cell when consignment_id column is present MUST fail closed locally
   elements.euCsvInput.value = 'order_id,consignment_id,sku,wco_hs6,origin_country,quantity,unit_value_eur\n'
@@ -2645,22 +3201,41 @@ vm.runInContext(scriptSrc, sandbox);
   assert.strictEqual(elements.s232CsvFile.value, '');
   assert.strictEqual(elements.s232SourceBadge.textContent, 'Source: Manual edit');
 
-  // 18. L3 v10 P0: Format-specific Section 232 allowlist & no bare 'name' alias
-  //     Summary-format BOM with 'name', 'product_name', 'part_name' MUST strip all text/contact fields
+  // 18. L3 v10 P0 & L3 v15 P0-1: Format-specific Section 232 allowlist, no bare 'name' alias,
+  //     and strict fail-closed rejection of mixed summary + component BOM CSVs (0 fetches)
   assert.ok(!('name' in s232Aliases), "Ambiguous bare 'name' alias must be removed from S232_HEADER_ALIAS_MAP");
   const fetchCountBeforeS232Privacy = fetchCalls.length;
-  elements.s232CsvInput.value = 'sku,wco_hs6,name,product_name,part_name,steel_g,non_metal_g\n'
-    + 'SPK-SUM-1,851822,Alice Supplier,Secret Audio Model,Private SubPart,50,950\n';
+  elements.s232CsvInput.value = 'sku,wco_hs6,name,product_name,steel_g,non_metal_g\n'
+    + 'SPK-SUM-1,851822,Alice Supplier,Secret Audio Model,50,950\n';
   await sandbox.runBatchS232();
   assert.strictEqual(fetchCalls.length, fetchCountBeforeS232Privacy + 1);
   const s232SumBody = fetchCalls[fetchCalls.length - 1].body;
   assert.ok(!s232SumBody.includes('Alice Supplier'), 'Bare name column leaked into summary S232 upload');
   assert.ok(!s232SumBody.includes('Secret Audio Model'), 'product_name leaked into summary S232 upload');
-  assert.ok(!s232SumBody.includes('Private SubPart'), 'part_name leaked into summary S232 upload');
   assert.strictEqual(
     JSON.parse(s232SumBody).csv_text,
     'sku,wco_hs6,steel_g,non_metal_g\nSPK-SUM-1,851822,50,950'
   );
+
+  // Mixed summary + component CSV MUST fail closed locally (0 fetches)
+  const fetchCountBeforeMixed = fetchCalls.length;
+  elements.s232CsvInput.value = 'sku,wco_hs6,steel_g,non_metal_g,material_type,weight_g\n'
+    + 'SPK-MIX-1,851822,200,800,plastic,800\n';
+  await sandbox.runBatchS232();
+  assert.strictEqual(fetchCalls.length, fetchCountBeforeMixed, 'Mixed summary + component BOM must fail closed locally');
+  assert.ok(elements.s232BatchOut.innerHTML.includes('Mixed summary and component BOM columns'));
+
+  elements.s232CsvInput.value = 'sku,wco_hs6,steel_g,non_metal_g,part_name\n'
+    + 'SPK-MIX-2,851822,200,800,Private SubPart\n';
+  await sandbox.runBatchS232();
+  assert.strictEqual(fetchCalls.length, fetchCountBeforeMixed, 'Summary + part_name mixed BOM must fail closed locally');
+  assert.ok(elements.s232BatchOut.innerHTML.includes('Mixed summary and component BOM columns'));
+
+  // Incomplete component CSV (material_type without weight_g) MUST fail closed locally (0 fetches)
+  elements.s232CsvInput.value = 'sku,wco_hs6,material_type\nSPK-INC-1,851822,steel\n';
+  await sandbox.runBatchS232();
+  assert.strictEqual(fetchCalls.length, fetchCountBeforeMixed, 'Incomplete component BOM must fail closed locally');
+  assert.ok(elements.s232BatchOut.innerHTML.includes('Incomplete component-level BOM CSV'));
 
   // Component-level BOM retains component_name -> part_name + material_type + weight_g, while stripping bare 'name' & 'product_name'
   elements.s232CsvInput.value = 'sku,wco_hs6,name,product_name,component_name,material_type,weight_g,component_role\n'
@@ -2690,8 +3265,7 @@ vm.runInContext(scriptSrc, sandbox);
   assert.ok(elements.euBatchOut.innerHTML.includes('Projected Monthly Modeled Savings'));
   assert.ok(elements.euBatchOut.innerHTML.includes('Modeled Scenario Assumptions'));
 
-  // 20. L3 v12 P0-1 & P0-3: Web UI forwards aluminum_smelt_cast_country (single & batch CSV alias)
-  //     and uhf_regime (customs_warehouse_050eur) while invalidating EU state when uhf_regime changes
+  // 20. L3 v12 P0-1: Web UI forwards aluminum_smelt_cast_country (single & batch CSV alias)
   const fetchCountBeforeV12 = fetchCalls.length;
   elements.s_al_origin.value = 'RU';
   await sandbox.runSingleS232();
@@ -2705,15 +3279,6 @@ vm.runInContext(scriptSrc, sandbox);
     JSON.parse(fetchCalls[fetchCalls.length - 1].body).csv_text,
     'sku,wco_hs6,aluminum_g,non_metal_g,aluminum_smelt_cast_country\nAL-UI,851822,50,950,CA'
   );
-
-  elements.euUhfRegime.value = 'customs_warehouse_050eur';
-  elements.euUhfRegime.dispatch('change');
-  assert.strictEqual(vm.runInContext('STATE.eu_batch', sandbox), null, 'Changing euUhfRegime must invalidate cached EU state');
-  elements.euCsvInput.value = 'order_id,sku,wco_hs6,origin_country,quantity,unit_value_eur,ioss_number\n'
-    + 'EU-CW-UI,S1,610910,CN,1,18.00,IM2760000123\n';
-  await sandbox.runEuUhfAudit();
-  assert.strictEqual(fetchCalls.length, fetchCountBeforeV12 + 3);
-  assert.strictEqual(JSON.parse(fetchCalls[fetchCalls.length - 1].body).uhf_regime, 'customs_warehouse_050eur');
 
   console.log('BEHAVIOR_TESTS_OK');
 })().catch(err => { console.error(err); process.exit(1); });

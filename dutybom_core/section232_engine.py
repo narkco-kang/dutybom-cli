@@ -119,6 +119,38 @@ THRESHOLD_PCT = Decimal("15.0")
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
 THOUSAND = Decimal("1000")
+STRICT_HS_CODE_FORMAT_RE = re.compile(r"^[0-9]+(?:[.\-\s]+[0-9]+)*$")
+
+
+def _validate_s232_hs_format(raw_hs: str) -> str:
+    cleaned = str(raw_hs or "").strip()
+    if cleaned and not STRICT_HS_CODE_FORMAT_RE.match(cleaned):
+        raise ValueError(
+            "Invalid 'wco_hs6' format (fail-closed): expected digits with optional '.', '-', or spaces only; "
+            "letters, slashes, parentheses, and annotations are not allowed."
+        )
+    return cleaned
+
+S232_SUMMARY_WEIGHT_COLS = frozenset(
+    {
+        "steel_g",
+        "aluminum_g",
+        "copper_g",
+        "other_metal_g",
+        "non_metal_g",
+        "packaging_g",
+        "accessory_g",
+    }
+)
+S232_COMPONENT_ONLY_COLS = frozenset(
+    {
+        "material_type",
+        "weight_g",
+        "part_name",
+        "component_role",
+        "quantity",
+    }
+)
 
 # Canonical header alias map used to reject duplicate or alias-colliding CSV columns (fail-closed)
 S232_CSV_HEADER_ALIASES: Dict[str, str] = {
@@ -536,7 +568,8 @@ def calculate_section232_sku(
     polymer_density_ratio: float | str | Decimal = 0.45,
 ) -> Dict[str, Any]:
     """Evaluate a single SKU against Section 232 Proclamation 11021 (9903.82.03 <15.0%)."""
-    hs6, chapter, truncated_hs = normalize_wco_hs6(str(wco_hs6))
+    cleaned_hs = _validate_s232_hs_format(str(wco_hs6))
+    hs6, chapter, truncated_hs = normalize_wco_hs6(cleaned_hs)
     app_metals, app_metals_source = _parse_applicable_metals(applicable_metals, hs6)
     al_origin, al_origin_status = _classify_aluminum_origin(aluminum_smelt_cast_country)
     al_attested = _parse_optional_bool(non_russian_aluminum_attested, field_name="non_russian_aluminum_attested")
@@ -562,14 +595,32 @@ def calculate_section232_sku(
 
     if truncated_hs:
         anti_cheat_warnings.append(
-            f"Input HS code '{wco_hs6}' exceeded 6 digits; truncated to WCO 6-digit reference "
-            f"'{hs6}'. DutyBOM.dev does not perform official 8/10-digit US CBP HTSUS classification "
-            f"(19 CFR § 111.1 / CBP HQ H350722)."
+            f"Input HS code (>6 digits) was truncated to 6-digit WCO HS reference "
+            f"'{hs6}' only. DutyBOM.dev does not output or perform official 8/10-digit US CBP HTSUS "
+            f"classification (19 CFR § 111.1 / CBP HQ H350722)."
         )
 
+    summary_weight_inputs = {
+        "steel_g": steel_g,
+        "aluminum_g": aluminum_g,
+        "copper_g": copper_g,
+        "other_metal_g": other_metal_g,
+        "non_metal_g": non_metal_g,
+        "packaging_g": packaging_g,
+        "accessory_g": accessory_g,
+    }
     if components is not None:
         if not isinstance(components, list):
             raise ValueError(f"'components' must be a list of objects for SKU '{sku}'.")
+        has_nonzero_summary = any(
+            _dec(v, field_name=k) != ZERO
+            for k, v in summary_weight_inputs.items()
+            if v is not None and v != ""
+        )
+        if has_nonzero_summary:
+            raise ValueError(
+                "Mixed 'components' list and summary weight fields are not allowed in a single-SKU payload (fail-closed)."
+            )
         for idx, comp in enumerate(components):
             if not isinstance(comp, dict):
                 raise ValueError(f"Component at index {idx} must be a JSON object for SKU '{sku}'.")
@@ -620,6 +671,13 @@ def calculate_section232_sku(
     is_base_metal_chapter = chapter in BASE_METAL_EXCLUDED_CHAPTERS
     verified_reference_scope = bool(
         is_base_metal_chapter or (hs6 in ANNEX_IV_HS6_REFERENCE and has_minimum_hs_digits(str(wco_hs6)))
+    )
+    ref_metals = ANNEX_IV_HS6_REFERENCE.get(hs6)
+    is_narrower_metal_override = bool(
+        not is_base_metal_chapter
+        and app_metals_source == "user_specified"
+        and ref_metals is not None
+        and not set(ref_metals).issubset(set(app_metals))
     )
 
     # Packaging dilution anti-cheat check
@@ -684,6 +742,40 @@ def calculate_section232_sku(
                 f"Device-only modeled metal ratio {_q4(exact_ratio_pct)}% is < 15.00%, but WCO HS6 '{hs6}' "
                 f"is not in the built-in Annex IV reference scope table. Verify Proclamation 11021 Annex IV "
                 f"inclusion with a licensed customs broker before claiming 9903.82.03 or 9903.82.01."
+            )
+    elif is_narrower_metal_override:
+        scope_status = "UNVERIFIED_CUSTOM_METAL_OVERRIDE"
+        exempt_9903_82_03 = False
+        omitted_metals = sorted(set(ref_metals or ()).difference(set(app_metals)))
+        anti_cheat_warnings.append(
+            f"CUSTOM_APPLICABLE_METALS_NARROWER_THAN_REFERENCE_MODEL: Custom applicable_metals ({', '.join(app_metals)}) "
+            f"omits reference Annex IV metal(s) ({', '.join(omitted_metals)}) for WCO HS6 '{hs6}'; "
+            f"this scenario override does NOT qualify as a verified reference-model 9903.82.03/9903.82.01 pass. "
+            f"Confirm covered metal scope with a licensed customs broker."
+        )
+        if applicable_metal_g == ZERO and total_annex_iv_metal_g > ZERO:
+            anti_cheat_warnings.append(
+                f"OTHER_ANNEX_IV_METAL_PRESENT: Device contains {_q2(total_annex_iv_metal_g)} g of "
+                f"steel/aluminum/copper outside the selected applicable_metals subset ({', '.join(app_metals)}); "
+                f"9903.82.01 (zero covered metal) is not recommended while other covered Annex IV metals are present. "
+                f"Confirm Proclamation 11021/11032 Annex IV scope with a licensed customs broker."
+            )
+        if exact_ratio_pct >= THRESHOLD_PCT:
+            status = "FAIL_EXCEEDS_15PCT_THRESHOLD"
+            suggested_ch99_ref = "SECTION_232_FULL_VALUE_EXPOSURE"
+            decision_reason = (
+                f"Device-only modeled metal ratio {_q4(exact_ratio_pct)}% is >= 15.00% even under narrower "
+                f"custom applicable_metals override ({', '.join(app_metals)}); ineligible for 9903.82.03 safe harbor."
+            )
+        else:
+            status = "INDETERMINATE_UNVERIFIED_METAL_SCOPE_OVERRIDE"
+            suggested_ch99_ref = (
+                "UNVERIFIED_CUSTOM_METAL_OVERRIDE — VERIFY ANNEX IV METAL SCOPE BEFORE CLAIMING 9903.82.03/9903.82.01"
+            )
+            decision_reason = (
+                f"Modeled ratio {_q4(exact_ratio_pct)}% is < 15.00% only under a custom applicable_metals override "
+                f"({', '.join(app_metals)}) that omits reference metal(s) ({', '.join(omitted_metals)}) for WCO HS6 '{hs6}'. "
+                f"Verify Annex IV covered metal scope with a licensed customs broker before claiming 9903.82.03 or 9903.82.01."
             )
     elif applicable_metal_g == ZERO and total_annex_iv_metal_g == ZERO:
         scope_status = "REFERENCE_ANNEX_IV_MODEL"
@@ -811,7 +903,7 @@ def calculate_section232_sku(
         }
     elif (
         exempt_9903_82_03
-        or status == "INDETERMINATE_ALUMINUM_SMELT_CAST_REQUIRED"
+        or status in ("INDETERMINATE_ALUMINUM_SMELT_CAST_REQUIRED", "INDETERMINATE_UNVERIFIED_METAL_SCOPE_OVERRIDE")
         or (not verified_reference_scope and weight_threshold_met_under_15pct)
     ):
         headroom_pct = THRESHOLD_PCT - exact_ratio_pct
@@ -822,6 +914,11 @@ def calculate_section232_sku(
             sim_reason = (
                 "Weight ratio is below 15.00%, but non-Russian aluminum smelt & cast country must be attested "
                 "before claiming 9903.82.03."
+            )
+        elif status == "INDETERMINATE_UNVERIFIED_METAL_SCOPE_OVERRIDE":
+            sim_reason = (
+                "Modeled ratio is below 15.00% only under a narrower custom applicable_metals override; "
+                "verify Annex IV metal scope with a licensed customs broker before claiming 9903.82.03."
             )
         elif verified_reference_scope:
             sim_reason = "Already strictly below 15.00% threshold; no weight reduction needed."
@@ -1075,6 +1172,68 @@ def _export_audit_csv(results: Sequence[Dict[str, Any]]) -> str:
     return buf.getvalue()
 
 
+def _parse_strict_s232_csv(normalized_csv: str) -> Tuple[List[str], List[Tuple[int, List[str]]]]:
+    """Parse RFC-4180 CSV with strict quoting validation and exact row-width enforcement."""
+    if '"' in normalized_csv:
+        in_quotes = False
+        at_field_start = True
+        just_closed = False
+        i = 0
+        n = len(normalized_csv)
+        while i < n:
+            ch = normalized_csv[i]
+            if in_quotes:
+                if ch == '"':
+                    if i + 1 < n and normalized_csv[i + 1] == '"':
+                        i += 2
+                        continue
+                    in_quotes = False
+                    just_closed = True
+            elif just_closed:
+                if ch == "," or ch == "\n":
+                    just_closed = False
+                    at_field_start = True
+                elif ch in (" ", "\t"):
+                    pass
+                else:
+                    raise ValueError("Malformed CSV: unexpected character after closing quote (fail-closed).")
+            else:
+                if ch == '"':
+                    if not at_field_start:
+                        raise ValueError("Malformed CSV: stray quote inside unquoted field (fail-closed).")
+                    in_quotes = True
+                    at_field_start = False
+                elif ch == "," or ch == "\n":
+                    at_field_start = True
+                else:
+                    at_field_start = False
+            i += 1
+        if in_quotes:
+            raise ValueError("Malformed CSV: unclosed double quote at end of input (fail-closed).")
+
+    try:
+        raw_rows = list(csv.reader(io.StringIO(normalized_csv), strict=True))
+    except csv.Error as exc:
+        raise ValueError("Malformed CSV: invalid quoting or syntax (fail-closed).") from exc
+
+    if not raw_rows or not any(cell.strip() for cell in raw_rows[0]):
+        raise ValueError("CSV header row is missing.")
+
+    header = raw_rows[0]
+    expected_width = len(header)
+    data_rows: List[Tuple[int, List[str]]] = []
+    for row_num, row in enumerate(raw_rows[1:], start=2):
+        if not row or not any(cell.strip() for cell in row):
+            continue
+        if len(row) != expected_width:
+            raise ValueError(
+                f"Malformed CSV: row {row_num} has {len(row)} columns, expected {expected_width} matching header "
+                f"(check for unquoted commas or missing columns) (fail-closed)."
+            )
+        data_rows.append((row_num, row))
+    return header, data_rows
+
+
 def audit_batch_bom_csv(
     csv_text: str,
     *,
@@ -1092,16 +1251,27 @@ def audit_batch_bom_csv(
         raise ValueError("CSV input is empty.")
 
     input_sha256 = compute_sha256(normalized_csv)
-    reader = csv.DictReader(io.StringIO(normalized_csv))
-    if not reader.fieldnames:
-        raise ValueError("CSV header row is missing.")
-    _validate_s232_csv_headers(reader.fieldnames)
+    raw_header, data_rows = _parse_strict_s232_csv(normalized_csv)
+    _validate_s232_csv_headers(raw_header)
+    canonical_header = [
+        S232_CSV_HEADER_ALIASES.get(h.strip().lower(), h.strip().lower()) if h and h.strip() else ""
+        for h in raw_header
+    ]
 
-    headers = {
-        S232_CSV_HEADER_ALIASES.get(h.strip().lower(), h.strip().lower())
-        for h in reader.fieldnames
-        if h and h.strip()
-    }
+    headers = {h for h in canonical_header if h}
+    has_summary_weight_cols = bool(headers.intersection(S232_SUMMARY_WEIGHT_COLS))
+    has_component_cols = bool(headers.intersection(S232_COMPONENT_ONLY_COLS))
+    if has_summary_weight_cols and has_component_cols:
+        raise ValueError(
+            "Mixed summary and component BOM columns are not allowed (fail-closed): "
+            "provide either summary weight columns (steel_g/aluminum_g/copper_g/non_metal_g) "
+            "OR component-level columns (material_type + weight_g), never both."
+        )
+    if has_component_cols and not ("material_type" in headers and "weight_g" in headers):
+        raise ValueError(
+            "Incomplete component-level BOM CSV (fail-closed): component-level BOMs must include "
+            "both 'material_type' and 'weight_g' columns."
+        )
     is_component_level = "material_type" in headers and "weight_g" in headers
 
     results: List[Dict[str, Any]] = []
@@ -1109,20 +1279,11 @@ def audit_batch_bom_csv(
     if is_component_level:
         grouped: Dict[str, Dict[str, Any]] = {}
         order_keys: List[str] = []
-        for row_num, raw_row in enumerate(reader, start=2):
-            has_any_data = any(
-                (any(str(x).strip() for x in v) if isinstance(v, list) else bool(str(v).strip()))
-                for v in raw_row.values()
-                if v is not None
-            )
-            if not has_any_data:
-                continue
+        for row_num, raw_cells in data_rows:
             row = {
-                S232_CSV_HEADER_ALIASES.get(k.strip().lower(), k.strip().lower()): (
-                    v.strip() if isinstance(v, str) else v
-                )
-                for k, v in raw_row.items()
-                if k and k.strip()
+                canonical_header[i]: raw_cells[i].strip()
+                for i in range(len(canonical_header))
+                if canonical_header[i]
             }
             sku = row.get("sku")
             if not sku:
@@ -1170,13 +1331,13 @@ def audit_batch_bom_csv(
                             f"Conflicting non_russian_aluminum_attested across component rows for SKU '{sku}': "
                             f"{existing_al_att!r} vs {row_al_att!r} (fail-closed)."
                         )
-                row_hs6_raw = row.get("wco_hs6") or row.get("hs6") or ""
+                row_hs6_raw = _validate_s232_hs_format(row.get("wco_hs6") or row.get("hs6") or "")
                 if row_hs6_raw:
                     if not g["wco_hs6"]:
                         g["wco_hs6"] = row_hs6_raw
                     else:
-                        existing_hs6, _, _ = normalize_wco_hs6(str(g["wco_hs6"]))
-                        incoming_hs6, _, _ = normalize_wco_hs6(str(row_hs6_raw))
+                        existing_hs6, _, _ = normalize_wco_hs6(_validate_s232_hs_format(str(g["wco_hs6"])))
+                        incoming_hs6, _, _ = normalize_wco_hs6(row_hs6_raw)
                         if incoming_hs6 != existing_hs6:
                             raise ValueError(
                                 f"Conflicting wco_hs6 values across component rows for SKU '{sku}': "
@@ -1249,20 +1410,11 @@ def audit_batch_bom_csv(
                 )
             )
     else:
-        for row_num, raw_row in enumerate(reader, start=2):
-            has_any_data = any(
-                (any(str(x).strip() for x in v) if isinstance(v, list) else bool(str(v).strip()))
-                for v in raw_row.values()
-                if v is not None
-            )
-            if not has_any_data:
-                continue
+        for row_num, raw_cells in data_rows:
             row = {
-                S232_CSV_HEADER_ALIASES.get(k.strip().lower(), k.strip().lower()): (
-                    v.strip() if isinstance(v, str) else v
-                )
-                for k, v in raw_row.items()
-                if k and k.strip()
+                canonical_header[i]: raw_cells[i].strip()
+                for i in range(len(canonical_header))
+                if canonical_header[i]
             }
             sku = row.get("sku")
             if not sku:
@@ -1313,7 +1465,11 @@ def audit_batch_bom_csv(
         "ineligible_base_metal_chapter_count": status_counts["INELIGIBLE_BASE_METAL_CHAPTER"],
         "russian_aluminum_excluded_count": status_counts["INELIGIBLE_RUSSIAN_ALUMINUM_EXCLUSION"],
         "indeterminate_aluminum_origin_count": status_counts["INDETERMINATE_ALUMINUM_SMELT_CAST_REQUIRED"],
-        "unverified_scope_count": status_counts["INDETERMINATE_UNVERIFIED_ANNEX_IV_SCOPE"],
+        "custom_metal_override_count": status_counts["INDETERMINATE_UNVERIFIED_METAL_SCOPE_OVERRIDE"],
+        "unverified_scope_count": (
+            status_counts["INDETERMINATE_UNVERIFIED_ANNEX_IV_SCOPE"]
+            + status_counts["INDETERMINATE_UNVERIFIED_METAL_SCOPE_OVERRIDE"]
+        ),
         "anti_cheat_warning_skus": anti_cheat_flagged,
         "total_estimated_232_exposure_per_1000_units_usd": _q2(total_exposure_per_1000),
         "total_weight_reduction_savings_per_1000_units_usd": _q2(total_recoverable_per_1000),

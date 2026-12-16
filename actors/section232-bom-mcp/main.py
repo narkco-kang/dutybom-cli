@@ -41,6 +41,23 @@ from dutybom_core.section232_engine import (  # noqa: E402
     audit_single_bom_response,
 )
 
+# Conservative single-object Apify Dataset payload ceiling (8 MiB < Apify's 9 MB limit)
+MAX_DATASET_ITEM_BYTES = 8 * 1024 * 1024
+DATASET_ENVELOPE_MARGIN_BYTES = 4096
+
+
+def _assert_dataset_payload_within_limit(payload: Dict[str, Any]) -> None:
+    """Validate serialized Dataset JSON size BEFORE incurring any Apify PPE charge."""
+    payload_bytes = len(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    )
+    if payload_bytes + DATASET_ENVELOPE_MARGIN_BYTES > MAX_DATASET_ITEM_BYTES:
+        raise ValueError(
+            f"Serialized Dataset report size ({payload_bytes:,} bytes) exceeds the safe Apify single-object "
+            f"Dataset limit ({MAX_DATASET_ITEM_BYTES:,} bytes / 8 MiB). Split your batch into smaller chunks "
+            f"so each run's serialized report stays <= 8 MiB (0 PPE charges incurred)."
+        )
+
 
 class PPEChargeAdapter:
     """Clean adapter abstracting Apify Pay-Per-Event `Actor.charge()` with limit tracking."""
@@ -102,10 +119,10 @@ async def execute_actor_payload(
             target_ratio_pct=float(actor_input.get("target_ratio_pct", 14.5)),
             polymer_density_ratio=float(actor_input.get("polymer_density_ratio", 0.45)),
         )
-        await charger.charge("batch-csv-audit", count=1)
+        charge_event = "batch-csv-audit"
     else:
         output = audit_single_bom_response(actor_input)
-        await charger.charge("sku-audit", count=1)
+        charge_event = "sku-audit"
 
     if actor_input.get("include_fedreg_fixture", True):
         output["federal_register_reference_urls"] = build_federal_register_query_windows(
@@ -114,13 +131,30 @@ async def execute_actor_payload(
             chunk_days=31,
         )
 
-    output["actor_meta"] = {
+    # Enforce <= 8 MiB Dataset payload ceiling BEFORE charging PPE so undeliverable reports are never billed
+    _assert_dataset_payload_within_limit(output)
+    await charger.charge(charge_event, count=1)
+
+    actor_meta = {
         "actor_name": "section232-bom-mcp",
         "mcp_read_only_hint": False,
         "cloud_side_effects": ["apify_ppe_charge", "apify_dataset_write"],
         "ppe_charges": charger.ledger,
         "ppe_charge_limit_reached": charger.charge_limit_reached,
     }
+    total_charged = sum(int(entry.get("charged_count", 0)) for entry in charger.ledger)
+    if charger.charge_limit_reached and total_charged == 0:
+        return {
+            "status": "CHARGE_LIMIT_REACHED_UNPAID",
+            "message": (
+                "Apify Pay-Per-Event charge limit was reached with 0 billable events charged; "
+                "paid audit report withheld. Increase your Apify maxTotalChargeUsd limit or run the offline MIT CLI."
+            ),
+            "compliance": output["compliance"],
+            "actor_meta": actor_meta,
+        }
+
+    output["actor_meta"] = actor_meta
     return output
 
 
@@ -133,11 +167,21 @@ async def run_apify_cloud() -> None:
         result = await execute_actor_payload(actor_input, charger)
         await Actor.push_data(result)
         if charger.charge_limit_reached:
-            Actor.log.warning("Apify PPE event_charge_limit_reached=True; completed current calculation gracefully.")
+            Actor.log.warning("Apify PPE event_charge_limit_reached=True; see actor_meta and status in Dataset output.")
 
 
 def run_local_cli(input_path: str, output_path: str | None) -> Dict[str, Any]:
-    raw_text = Path(input_path).read_text(encoding="utf-8")
+    in_p = Path(input_path)
+    if output_path:
+        out_p = Path(output_path)
+        same_path = out_p.resolve() == in_p.resolve()
+        same_inode = out_p.exists() and in_p.exists() and os.path.samefile(out_p, in_p)
+        if same_path or same_inode:
+            raise ValueError(
+                f"--output ({output_path!r}) targets the same file as --input; "
+                f"refusing to overwrite source input JSON (fail-closed)."
+            )
+    raw_text = in_p.read_text(encoding="utf-8")
     actor_input = json.loads(raw_text)
     charger = PPEChargeAdapter(apify_actor=None)
     result = asyncio.run(execute_actor_payload(actor_input, charger))

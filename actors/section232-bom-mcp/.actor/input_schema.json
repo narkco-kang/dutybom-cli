@@ -1,13 +1,13 @@
 {
   "title": "DutyBOM.dev Section 232 (9903.82.03) BOM Calculator Input",
-  "description": "Deterministic engineering input for Section 232 Proclamation 11021 <15.0% device-only metal-weight ratio calculation and weight-reduction tax-savings simulation (cloud runs incur Apify Pay-Per-Event billing and write output to your Apify run Dataset; zero mutation of external user systems). Accepts either a single BOM JSON object or a multi-SKU CSV string. Strictly 6-digit WCO HS reference only — NOT licensed customs business (19 CFR § 111.1 / CBP HQ H350722) and NOT a legal FTO opinion (37 CFR § 11.14).",
+  "description": "Deterministic engineering input for Section 232 Proclamation 11021 <15.0% device-only metal-weight ratio calculation and weight-reduction tax-savings simulation (cloud runs incur Apify Pay-Per-Event billing and write output as a single Dataset object bounded to <= 8 MiB — split very large batches before running; zero mutation of external user systems). Cloud Data-Handling Notice: Apify Cloud receives your full Run Input (including raw csv_text, product_name, and component names) on Apify cloud infrastructure, and product_name plus excluded non-device component names appear in your Apify Run Dataset output. For proprietary or confidential BOMs, use the zero-network offline MIT CLI (python3 cli/dutybom_cli.py section232 / batch-csv) or local loopback web mode (python3 web/app.py). Strictly 6-digit WCO HS reference only — NOT licensed customs business (19 CFR § 111.1 / CBP HQ H350722) and NOT a legal FTO opinion (37 CFR § 11.14).",
   "type": "object",
   "schemaVersion": 1,
   "properties": {
     "mode": {
       "title": "Execution Mode",
       "type": "string",
-      "description": "Choose 'single' for one hardware BOM JSON or 'batch_csv' for 1 to 1,000+ SKUs in CSV format.",
+      "description": "Choose 'single' for one hardware BOM JSON or 'batch_csv' for multi-SKU CSV batches (up to ~1,000 SKUs per run; split larger batches so serialized single-object Dataset output stays <= 8 MiB).",
       "enum": ["single", "batch_csv"],
       "default": "single",
       "editor": "select"
@@ -22,7 +22,7 @@
     "product_name": {
       "title": "Product Name",
       "type": "string",
-      "description": "Human-readable hardware product description.",
+      "description": "Human-readable hardware product description. Cloud privacy note: product_name is received by Apify Cloud Run Input and written verbatim to your Apify Run Dataset output and exported CSV — omit or use synthetic codes for confidential products, or run the offline MIT CLI (python3 cli/dutybom_cli.py section232).",
       "default": "Portable Studio Speaker",
       "editor": "textfield"
     },
@@ -83,7 +83,7 @@
     "components": {
       "title": "BOM Components List (Single Mode)",
       "type": "array",
-      "description": "List of BOM components with name, material_type (steel|aluminum|copper|other_metal|non_metal), weight_g, quantity, and component_role (device|packaging|accessory). Packaging & accessories are strictly excluded from the denominator.",
+      "description": "List of BOM components with name, material_type (steel|aluminum|copper|other_metal|non_metal), weight_g, quantity, and component_role (device|packaging|accessory). Packaging & accessories are strictly excluded from the denominator. Cloud privacy note: submitted component names are processed in Apify Cloud Run Input and excluded packaging/accessory component names appear in your Apify Run Dataset output (excluded_non_device_items); for proprietary BOMs use the zero-network offline MIT CLI (python3 cli/dutybom_cli.py).",
       "editor": "json",
       "items": {
         "type": "object"
@@ -92,7 +92,7 @@
     "csv_text": {
       "title": "Multi-SKU BOM CSV (Batch Mode)",
       "type": "string",
-      "description": "Raw CSV text containing 1 to 1,000+ SKUs when mode='batch_csv'.",
+      "description": "Raw CSV text when mode='batch_csv' (up to ~1,000 SKUs per run; batches whose serialized single-object Dataset report exceeds 8 MiB are rejected before billing so you can split them into smaller chunks). Cloud Data-Handling Notice: raw csv_text (including product_name and component names) is transmitted to Apify Cloud Run Input, and product_name plus excluded non-device component names appear in your Apify Run Dataset output and audit_csv. For proprietary or confidential BOMs, run the zero-network offline MIT CLI (python3 cli/dutybom_cli.py batch-csv) or local loopback web mode (python3 web/app.py).",
       "editor": "textarea"
     },
     "include_fedreg_fixture": {

@@ -4,10 +4,8 @@ Models:
 - 2026-07-01: Council Regulation (EU) 2026/382 abolishes the EUR 150 de minimis exemption and
   applies a transitional EUR 3.00 flat duty per chargeable customs item on eligible low-value
   consignments <= EUR 150.
-- 2026-11-01: Commission Delegated Regulation (EU) 2026/2152 establishes the Union Handling Fee
-  (UHF): EUR 2.00 per item Standard Direct-Dispatch default, or EUR 0.50 per item when qualifying
-  EU customs-warehousing conditions are met (`uhf_regime="customs_warehouse_050eur"`), plus PID &
-  IOSS completeness checks.
+- 2026-11-01: Commission Delegated Regulation (EU) 2026/2152 (Article 1) establishes a uniform
+  EUR 2.00 per item Union Handling Fee (UHF) on covered consignments + PID & IOSS completeness checks.
 - Anti-false-merge H7/H1 discipline (per European Commission Guidance):
   - Never merges lines with distinct input classification digits (e.g., distinct 10-digit TARIC
     subheadings sharing the same 6-digit WCO HS prefix), while emitting only 6-digit WCO HS
@@ -37,23 +35,19 @@ from .compliance import (
 )
 
 EU_FLAT_DUTY_EUR = Decimal("3.00")
-EU_UHF_STANDARD_DIRECT_EUR = Decimal("2.00")
-EU_UHF_CUSTOMS_WAREHOUSE_EUR = Decimal("0.50")
-EU_UHF_PER_LINE_EUR = EU_UHF_STANDARD_DIRECT_EUR
-EU_UHF_REGIME_RATES: Dict[str, Decimal] = {
-    "standard_direct_2eur": EU_UHF_STANDARD_DIRECT_EUR,
-    "customs_warehouse_050eur": EU_UHF_CUSTOMS_WAREHOUSE_EUR,
-}
-EU_UHF_REGIME_LABELS: Dict[str, str] = {
-    "standard_direct_2eur": "Standard Direct-Dispatch (EUR 2.00/item default under Delegated Regulation (EU) 2026/2152)",
-    "customs_warehouse_050eur": "Qualifying EU Customs Warehouse (EUR 0.50/item reduced rate under Delegated Regulation (EU) 2026/2152)",
-}
+EU_UHF_PER_LINE_EUR = Decimal("2.00")
+DEFAULT_UHF_PER_LINE_EUR = EU_UHF_PER_LINE_EUR
 EU_LOW_VALUE_CAP_EUR = Decimal("150.00")
 IOSS_PATTERN = re.compile(r"^IM[0-9]{10}$", re.IGNORECASE)
 IOSS_EMBEDDED_PATTERN = re.compile(r"IM[0-9]{10}", re.IGNORECASE)
 ISO2_COUNTRY_PATTERN = re.compile(r"^[A-Z]{2}$")
 
 CONSIGNMENT_FIELD_ALIASES = ("consignment_id", "parcel_id", "shipment_id")
+EU_UNKNOWN_CONSIGNMENT_KEY_RE = re.compile(
+    r"(consign|parcel|shipment|tracking|waybill|awb|package|sub_?order|split_?ship|dispatch)",
+    re.IGNORECASE,
+)
+STRICT_HS_CODE_FORMAT_RE = re.compile(r"^[0-9]+(?:[.\-\s]+[0-9]+)*$")
 
 # Canonical header alias map used to reject duplicate or alias-colliding EU CSV columns (fail-closed)
 EU_CSV_HEADER_ALIASES: Dict[str, str] = {
@@ -70,12 +64,29 @@ EU_CSV_HEADER_ALIASES: Dict[str, str] = {
 }
 
 
+def _reject_unknown_consignment_keys(keys: Sequence[Optional[str]]) -> None:
+    """Fail closed if any unrecognized parcel/consignment/shipment/tracking boundary key is supplied."""
+    for raw_k in keys:
+        if raw_k is None:
+            continue
+        norm = str(raw_k).strip().lower()
+        if not norm or norm in CONSIGNMENT_FIELD_ALIASES:
+            continue
+        if EU_UNKNOWN_CONSIGNMENT_KEY_RE.search(norm):
+            raise ValueError(
+                "Unrecognized parcel/consignment/shipment boundary field detected (fail-closed): "
+                "map separate parcel boundaries explicitly to 'consignment_id', 'parcel_id', or "
+                "'shipment_id' so separate parcels are never silently merged."
+            )
+
+
 def _validate_eu_csv_headers(fieldnames: Sequence[Optional[str]]) -> bool:
-    """Validate EU CSV headers for duplicates & alias collisions. Returns True if a consignment column is present."""
+    """Validate EU CSV headers for duplicates, alias collisions, & unknown parcel boundaries."""
+    _reject_unknown_consignment_keys(fieldnames)
     seen_norm: Dict[str, str] = {}
     seen_canonical: Dict[str, str] = {}
     has_consignment_col = False
-    for raw_h in fieldnames:
+    for col_idx, raw_h in enumerate(fieldnames):
         if raw_h is None:
             continue
         cleaned = raw_h.strip()
@@ -84,15 +95,15 @@ def _validate_eu_csv_headers(fieldnames: Sequence[Optional[str]]) -> bool:
             continue
         if norm in seen_norm:
             raise ValueError(
-                f"Duplicate EU CSV header '{cleaned}' (normalized '{norm}') is not allowed; "
+                f"Duplicate EU CSV header detected at column {col_idx}; "
                 f"remove duplicate columns so order fields cannot silently overwrite each other."
             )
         seen_norm[norm] = cleaned
         canonical = EU_CSV_HEADER_ALIASES.get(norm, norm)
         if canonical in seen_canonical:
             raise ValueError(
-                f"Conflicting EU CSV header aliases '{seen_canonical[canonical]}' and '{cleaned}' "
-                f"both map to canonical field '{canonical}'; keep only one column."
+                f"Conflicting EU CSV header aliases both map to canonical field '{canonical}'; "
+                f"keep only one column."
             )
         seen_canonical[canonical] = cleaned
         if canonical == "consignment_id":
@@ -103,16 +114,34 @@ def _validate_eu_csv_headers(fieldnames: Sequence[Optional[str]]) -> bool:
 def _extract_consignment_id(raw: Dict[str, Any], idx: int) -> tuple[bool, str]:
     """Return (has_key, normalized_value) while rejecting conflicting consignment aliases on one item."""
     present_keys = [k for k in CONSIGNMENT_FIELD_ALIASES if k in raw and raw.get(k) is not None]
-    non_empty_pairs = [(k, str(raw.get(k)).strip()) for k in present_keys if str(raw.get(k)).strip()]
-    if len(non_empty_pairs) > 1:
-        keys_str = ", ".join(k for k, _ in non_empty_pairs)
+    if len(present_keys) > 1:
+        keys_str = ", ".join(present_keys)
         raise ValueError(
             f"EU order item at index {idx} supplies multiple conflicting consignment keys ({keys_str}); "
-            f"supply only one consignment boundary key."
+            f"supply only one consignment boundary key (fail-closed)."
         )
-    if non_empty_pairs:
-        return True, non_empty_pairs[0][1]
-    return bool(present_keys), ""
+    if present_keys:
+        return True, str(raw.get(present_keys[0])).strip()
+    return False, ""
+
+
+def _extract_single_alias(
+    raw: Dict[str, Any],
+    aliases: tuple[str, ...],
+    canonical_name: str,
+    idx: int,
+) -> str:
+    """Extract a single field from alias keys while rejecting multiple conflicting alias keys on one item."""
+    present_keys = [k for k in aliases if k in raw and raw.get(k) is not None]
+    if len(present_keys) > 1:
+        keys_str = ", ".join(present_keys)
+        raise ValueError(
+            f"Conflicting {canonical_name} aliases ({keys_str}) on EU order item at index {idx}; "
+            f"keep only one key (fail-closed)."
+        )
+    if present_keys:
+        return str(raw.get(present_keys[0])).strip()
+    return ""
 
 
 def _dec(val: Any, default: str = "0", *, field_name: str = "numeric field") -> Decimal:
@@ -123,7 +152,7 @@ def _dec(val: Any, default: str = "0", *, field_name: str = "numeric field") -> 
     try:
         dec = val if isinstance(val, Decimal) else Decimal(str(val).strip())
     except (InvalidOperation, ValueError) as exc:
-        raise ValueError(f"Invalid numeric value for {field_name}: {val!r}") from exc
+        raise ValueError(f"Invalid numeric value for {field_name}.") from exc
     if not dec.is_finite():
         raise ValueError(f"Non-finite numeric value (NaN/Infinity) is not allowed for {field_name}.")
     return dec
@@ -142,59 +171,47 @@ def _validate_ioss(ioss_number: str) -> str:
     return "VALID"
 
 
-def _resolve_uhf_regime(uhf_regime: Optional[str]) -> tuple[str, Decimal]:
-    if uhf_regime is None or uhf_regime == "":
-        return ("standard_direct_2eur", EU_UHF_STANDARD_DIRECT_EUR)
-    if not isinstance(uhf_regime, str):
-        raise ValueError(
-            f"Unsupported uhf_regime {uhf_regime!r}: expected 'standard_direct_2eur' "
-            f"(EUR 2.00/item) or 'customs_warehouse_050eur' (EUR 0.50/item) (fail-closed)."
-        )
-    norm = uhf_regime.strip().lower()
-    if norm not in EU_UHF_REGIME_RATES:
-        raise ValueError(
-            f"Unsupported uhf_regime {uhf_regime!r}: expected 'standard_direct_2eur' "
-            f"(EUR 2.00/item) or 'customs_warehouse_050eur' (EUR 0.50/item) (fail-closed)."
-        )
-    return (norm, EU_UHF_REGIME_RATES[norm])
-
-
 def audit_eu2026_orders(
     items: Sequence[Dict[str, Any]],
     *,
     flat_duty_eur: float | Decimal = EU_FLAT_DUTY_EUR,
-    uhf_per_line_eur: Optional[float | Decimal] = None,
-    uhf_regime: str = "standard_direct_2eur",
+    uhf_per_line_eur: float | Decimal = DEFAULT_UHF_PER_LINE_EUR,
     period_days: int = 30,
     require_consignment_id: bool = False,
 ) -> Dict[str, Any]:
-    """Audit a batch of EU e-commerce order line items for 2026 EUR 3 + UHF consolidation."""
-    resolved_uhf_regime, regime_uhf_rate = _resolve_uhf_regime(uhf_regime)
+    """Audit a batch of EU e-commerce order line items for 2026 EUR 3 + EUR 2 UHF consolidation."""
     if not isinstance(items, (list, tuple)) or not items:
         raise ValueError("At least one EU order line item is required.")
 
     duty_rate = _dec(flat_duty_eur, field_name="flat_duty_eur")
-    uhf_rate = (
-        regime_uhf_rate
-        if uhf_per_line_eur is None
-        else _dec(uhf_per_line_eur, field_name="uhf_per_line_eur")
-    )
+    uhf_rate = _dec(uhf_per_line_eur, field_name="uhf_per_line_eur")
     if duty_rate < Decimal("0") or uhf_rate < Decimal("0"):
         raise ValueError("flat_duty_eur and uhf_per_line_eur must be >= 0.")
     if isinstance(period_days, bool) or not isinstance(period_days, int) or period_days <= 0:
-        raise ValueError(f"period_days must be a positive integer (got {period_days!r}).")
+        raise ValueError("period_days must be a positive integer.")
 
-    # Determine whether consignment boundary tracking is active for this batch
-    # and collect all non-empty raw IOSS values so non-IOSS retained fields can NEVER leak raw IOSS
+    # Determine whether consignment boundary tracking is active for this batch,
+    # reject conflicting alias keys on any single JSON item, and collect ALL non-empty raw IOSS
+    # values across BOTH 'ioss_number' and 'ioss' keys so non-IOSS retained fields can NEVER leak raw IOSS
     extracted_consignments: List[tuple[bool, str]] = []
+    extracted_ioss_values: List[str] = []
+    extracted_pid_values: List[str] = []
+    extracted_hs_values: List[str] = []
     raw_ioss_tokens_lower: set[str] = set()
     for idx, raw in enumerate(items):
         if not isinstance(raw, dict):
             raise ValueError(f"EU order item at index {idx} must be a JSON object.")
+        _reject_unknown_consignment_keys(list(raw.keys()))
+        for ioss_alias_key in ("ioss_number", "ioss"):
+            val = raw.get(ioss_alias_key)
+            if val is not None:
+                s_val = str(val).strip()
+                if len(s_val) >= 3:
+                    raw_ioss_tokens_lower.add(s_val.lower())
         extracted_consignments.append(_extract_consignment_id(raw, idx))
-        raw_ioss_val = str(raw.get("ioss_number") or raw.get("ioss") or "").strip()
-        if len(raw_ioss_val) >= 3:
-            raw_ioss_tokens_lower.add(raw_ioss_val.lower())
+        extracted_ioss_values.append(_extract_single_alias(raw, ("ioss_number", "ioss"), "ioss_number", idx))
+        extracted_pid_values.append(_extract_single_alias(raw, ("pid", "gtin", "ean"), "pid", idx))
+        extracted_hs_values.append(_extract_single_alias(raw, ("wco_hs6", "hs6"), "wco_hs6", idx))
 
     has_consignment_boundary = require_consignment_id or any(
         has_key or bool(val) for has_key, val in extracted_consignments
@@ -215,7 +232,7 @@ def audit_eu2026_orders(
         if has_consignment_boundary:
             if not raw_cid:
                 raise ValueError(
-                    f"Missing consignment_id for order '{oid}' at item index {idx}: when a consignment boundary "
+                    f"Missing consignment_id at item index {idx}: when a consignment boundary "
                     f"column/field is present, every row must specify a non-empty consignment_id (fail-closed)."
                 )
             cid: Optional[str] = raw_cid
@@ -225,11 +242,8 @@ def audit_eu2026_orders(
             group_key = oid
 
         sku_val = str(raw.get("sku") or "UNKNOWN-SKU").strip()
-        pid_preview = str(raw.get("pid") or raw.get("gtin") or raw.get("ean") or "").strip()
-        raw_hs_preview = raw.get("wco_hs6")
-        if raw_hs_preview is None or (isinstance(raw_hs_preview, str) and not raw_hs_preview.strip()):
-            raw_hs_preview = raw.get("hs6")
-        hs_preview = str(raw_hs_preview).strip() if raw_hs_preview is not None else ""
+        pid_preview = extracted_pid_values[idx]
+        hs_preview = extracted_hs_values[idx]
         decl_preview = str(raw.get("declaration_type") or "").strip()
         raw_origin = raw.get("origin_country")
         origin_preview = str(raw_origin).strip() if raw_origin is not None else ""
@@ -255,22 +269,24 @@ def audit_eu2026_orders(
 
         if not origin_preview or not ISO2_COUNTRY_PATTERN.match(origin_preview.upper()):
             raise ValueError(
-                f"Missing or invalid 'origin_country' for order '{oid}' at item index {idx} "
-                f"(got {raw_origin!r}): expected a 2-letter ISO country code such as 'CN', 'US', or 'GB' (fail-closed)."
+                f"Missing or invalid 'origin_country' at item index {idx}: "
+                f"expected a 2-letter ISO country code such as 'CN', 'US', or 'GB' (fail-closed)."
             )
         origin = origin_preview.upper()
 
         if group_key not in groups_map:
             group_sequence.append(group_key)
-        raw_hs = raw.get("wco_hs6")
-        if raw_hs is None or (isinstance(raw_hs, str) and not raw_hs.strip()):
-            raw_hs = raw.get("hs6")
-        raw_hs_str = str(raw_hs).strip() if raw_hs is not None else ""
-        hs_digits = re.sub(r"\D", "", raw_hs_str)
-        if not raw_hs_str or len(hs_digits) < 6:
+        raw_hs_str = hs_preview
+        if not raw_hs_str or not STRICT_HS_CODE_FORMAT_RE.match(raw_hs_str):
             raise ValueError(
-                f"Missing or invalid 'wco_hs6' for order '{oid}' at item index {idx} (got {raw_hs!r}): "
-                f"explicit 6-digit WCO HS reference is required (fail-closed)."
+                f"Invalid 'wco_hs6' format at item index {idx}: expected digits with optional '.', '-', "
+                f"or spaces only (6 to 10 digits; letters and annotations are rejected) (fail-closed)."
+            )
+        hs_digits = re.sub(r"[.\-\s]+", "", raw_hs_str)
+        if len(hs_digits) < 6 or len(hs_digits) > 10:
+            raise ValueError(
+                f"Missing or invalid 'wco_hs6' at item index {idx}: "
+                f"expected a 6-to-10 digit WCO HS / CN / TARIC code (fail-closed)."
             )
         hs6, _, truncated = normalize_wco_hs6(raw_hs_str)
         raw_decl = raw.get("declaration_type")
@@ -280,27 +296,27 @@ def audit_eu2026_orders(
             decl_type = str(raw_decl).strip().upper()
             if decl_type not in ("H7", "H1"):
                 raise ValueError(
-                    f"Unsupported declaration_type {raw_decl!r} for order '{oid}' at item index {idx}: "
+                    f"Unsupported 'declaration_type' at item index {idx}: "
                     f"expected 'H7' or 'H1' (fail-closed)."
                 )
         qty_dec = _dec(raw.get("quantity", 1), field_name=f"items[{idx}].quantity")
         if qty_dec <= Decimal("0") or qty_dec != qty_dec.to_integral_value():
             raise ValueError(
-                f"Order '{oid}' has invalid quantity {raw.get('quantity')!r}; quantity must be a positive integer."
+                f"Invalid 'quantity' at item index {idx}; quantity must be a positive integer."
             )
         qty = int(qty_dec)
         raw_unit_val = raw.get("unit_value_eur")
         if raw_unit_val is None or (isinstance(raw_unit_val, str) and not raw_unit_val.strip()):
             raise ValueError(
-                f"Missing or blank 'unit_value_eur' for order '{oid}' at item index {idx}: "
+                f"Missing or blank 'unit_value_eur' at item index {idx}: "
                 f"explicit unit_value_eur is required to evaluate the EUR 150 customs threshold (fail-closed)."
             )
         unit_val = _dec(raw_unit_val, field_name=f"items[{idx}].unit_value_eur")
         if unit_val < Decimal("0"):
-            raise ValueError(f"Order '{oid}' has negative unit_value_eur.")
+            raise ValueError(f"Negative 'unit_value_eur' is not allowed at item index {idx}.")
 
         pid = pid_preview
-        ioss = str(raw.get("ioss_number") or raw.get("ioss") or "").strip()
+        ioss = extracted_ioss_values[idx]
 
         groups_map[group_key].append(
             {
@@ -335,7 +351,7 @@ def audit_eu2026_orders(
     tot_missing_or_invalid_ioss_orders = 0
     tot_over_150_orders = 0
 
-    for group_key in group_sequence:
+    for group_idx, group_key in enumerate(group_sequence):
         lines = groups_map[group_key]
         unique_order_ids = sorted({x["order_id"] for x in lines})
         oid = unique_order_ids[0] if len(unique_order_ids) == 1 else ",".join(unique_order_ids)
@@ -348,12 +364,12 @@ def audit_eu2026_orders(
         if len(explicit_decl_types) > 1:
             raise ValueError(
                 f"Conflicting declaration_type values ({', '.join(explicit_decl_types)}) within consignment "
-                f"'{cid or oid}'; all lines in a consignment must share one declaration_type (fail-closed)."
+                f"#{group_idx}; all lines in a consignment must share one declaration_type (fail-closed)."
             )
         effective_decl = explicit_decl_types[0] if explicit_decl_types else "UNSPECIFIED"
         if not is_low_value and effective_decl == "H7":
             raise ValueError(
-                f"H7 simplified declaration is unavailable for consignment '{cid or oid}' "
+                f"H7 simplified declaration is unavailable for consignment #{group_idx} "
                 f"above EUR 150 (intrinsic_value_eur={_q2(intrinsic_value)}): use "
                 f"declaration_type='H1' with matching 10-digit TARIC codes (fail-closed)."
             )
@@ -369,7 +385,7 @@ def audit_eu2026_orders(
         consolidated_groups: Dict[tuple[str, str], List[Dict[str, Any]]] = defaultdict(list)
         h1_insufficient_precision = False
         for line_idx, line in enumerate(lines):
-            if effective_decl == "H1" and len(line["raw_code_digits"]) < 10:
+            if effective_decl == "H1" and len(line["raw_code_digits"]) != 10:
                 h1_insufficient_precision = True
                 merge_key = (f"UNMERGEABLE_H1_LINE_{line_idx}", line["origin_country"])
             else:
@@ -516,20 +532,15 @@ def audit_eu2026_orders(
         },
         "union_handling_fee_uhf_rule": {
             "legal_basis": (
-                "Commission Delegated Regulation (EU) 2026/2152 (Union Handling Fee effective 2026-11-01: "
-                "EUR 2.00/item Standard Direct-Dispatch default, or EUR 0.50/item for qualifying EU customs warehouse)"
+                "Commission Delegated Regulation (EU) 2026/2152 (Article 1: uniform EUR 2.00 per item "
+                "Union Handling Fee effective 2026-11-01)"
             ),
             "uhf_fee_status": "DELEGATED_REG_EU_2026_2152_EFF_2026_11_01",
-            "uhf_regime": resolved_uhf_regime,
-            "uhf_regime_label": EU_UHF_REGIME_LABELS[resolved_uhf_regime],
             "rate_eur_per_item": _q2(uhf_rate),
-            "standard_direct_rate_eur_per_item": _q2(EU_UHF_STANDARD_DIRECT_EUR),
-            "customs_warehouse_rate_eur_per_item": _q2(EU_UHF_CUSTOMS_WAREHOUSE_EUR),
             "effective_date": "2026-11-01",
             "disclaimer": (
-                f"Commission Delegated Regulation (EU) 2026/2152 sets the Union Handling Fee at EUR 2.00/item "
-                f"for Standard Direct-Dispatch by default, or EUR 0.50/item when qualifying EU customs-warehousing "
-                f"conditions are met (active regime: {resolved_uhf_regime} = EUR {_q2(uhf_rate):.2f}/item). "
+                f"Commission Delegated Regulation (EU) 2026/2152 (Article 1) sets a uniform Union Handling Fee "
+                f"of EUR {_q2(uhf_rate):.2f} per customs item line from 2026-11-01. "
                 f"Line-consolidation savings remain scenario estimates dependent on H7 vs H1 declaration type, "
                 f"TARIC subheading identity, and carrier customs filing."
             ),
@@ -538,17 +549,14 @@ def audit_eu2026_orders(
     model_disclaimer = (
         f"Pre-brokerage engineering estimate: applies Council Regulation (EU) 2026/382 (EUR 3/item "
         f"transitional duty from 2026-07-01 on eligible <= EUR 150 consignments) and Commission Delegated "
-        f"Regulation (EU) 2026/2152 (active UHF regime: {EU_UHF_REGIME_LABELS[resolved_uhf_regime]}; "
-        f"EUR 2.00/item Standard Direct-Dispatch default, or EUR 0.50/item for qualifying EU customs warehouse "
-        f"via uhf_regime='customs_warehouse_050eur'). Omitted declaration_type defaults to H1 across all "
-        f"consignments (10-digit TARIC matching required; explicit declaration_type='H7' enables <= EUR 150 "
-        f"HS6-only grouping, and H7 is rejected above EUR 150). Distinct input TARIC codes are never merged. "
+        f"Regulation (EU) 2026/2152 (Article 1: uniform EUR {_q2(uhf_rate):.2f}/item Union Handling Fee "
+        f"from 2026-11-01). Omitted declaration_type defaults to H1 across all consignments (10-digit TARIC "
+        f"matching required; explicit declaration_type='H7' enables <= EUR 150 HS6-only grouping, and H7 is "
+        f"rejected above EUR 150). Distinct input TARIC codes are never merged. "
         f"Verify final customs filing with a licensed EU customs representative."
     )
     summary = {
         "consignment_grouping_mode": consignment_grouping_mode,
-        "uhf_regime": resolved_uhf_regime,
-        "uhf_regime_label": EU_UHF_REGIME_LABELS[resolved_uhf_regime],
         "uhf_rate_eur_per_item": _q2(uhf_rate),
         "total_orders": distinct_order_count,
         "total_consignments": len(order_reports),
@@ -575,10 +583,7 @@ def audit_eu2026_orders(
             "flat_duty_eur_eff_2026_07_01": _q2(duty_rate),
             "flat_duty_legal_basis": "Council Regulation (EU) 2026/382",
             "uhf_eur_eff_2026_11_01": _q2(uhf_rate),
-            "uhf_regime": resolved_uhf_regime,
-            "uhf_standard_direct_eur": _q2(EU_UHF_STANDARD_DIRECT_EUR),
-            "uhf_customs_warehouse_eur": _q2(EU_UHF_CUSTOMS_WAREHOUSE_EUR),
-            "uhf_legal_basis": "Commission Delegated Regulation (EU) 2026/2152",
+            "uhf_legal_basis": "Commission Delegated Regulation (EU) 2026/2152 (Article 1)",
             "uhf_fee_status": "DELEGATED_REG_EU_2026_2152_EFF_2026_11_01",
             "low_value_threshold_eur": _q2(EU_LOW_VALUE_CAP_EUR),
         },
@@ -644,36 +649,93 @@ def _export_eu_csv(orders: Sequence[Dict[str, Any]]) -> str:
     return buf.getvalue()
 
 
+def _parse_strict_eu_csv(normalized_csv: str) -> tuple[List[str], List[tuple[int, List[str]]]]:
+    """Parse RFC-4180 EU CSV with strict quoting validation and exact row-width enforcement."""
+    if '"' in normalized_csv:
+        in_quotes = False
+        at_field_start = True
+        just_closed = False
+        i = 0
+        n = len(normalized_csv)
+        while i < n:
+            ch = normalized_csv[i]
+            if in_quotes:
+                if ch == '"':
+                    if i + 1 < n and normalized_csv[i + 1] == '"':
+                        i += 2
+                        continue
+                    in_quotes = False
+                    just_closed = True
+            elif just_closed:
+                if ch == "," or ch == "\n":
+                    just_closed = False
+                    at_field_start = True
+                elif ch in (" ", "\t"):
+                    pass
+                else:
+                    raise ValueError("Malformed CSV: unexpected character after closing quote (fail-closed).")
+            else:
+                if ch == '"':
+                    if not at_field_start:
+                        raise ValueError("Malformed CSV: stray quote inside unquoted field (fail-closed).")
+                    in_quotes = True
+                    at_field_start = False
+                elif ch == "," or ch == "\n":
+                    at_field_start = True
+                else:
+                    at_field_start = False
+            i += 1
+        if in_quotes:
+            raise ValueError("Malformed CSV: unclosed double quote at end of input (fail-closed).")
+
+    try:
+        raw_rows = list(csv.reader(io.StringIO(normalized_csv), strict=True))
+    except csv.Error as exc:
+        raise ValueError("Malformed CSV: invalid quoting or syntax (fail-closed).") from exc
+
+    if not raw_rows or not any(cell.strip() for cell in raw_rows[0]):
+        raise ValueError("EU order CSV header row is missing.")
+
+    header = raw_rows[0]
+    expected_width = len(header)
+    data_rows: List[tuple[int, List[str]]] = []
+    for row_num, row in enumerate(raw_rows[1:], start=2):
+        if not row or not any(cell.strip() for cell in row):
+            continue
+        if len(row) != expected_width:
+            raise ValueError(
+                f"Malformed CSV: row {row_num} has {len(row)} columns, expected {expected_width} matching header "
+                f"(check for unquoted commas or missing columns) (fail-closed)."
+            )
+        data_rows.append((row_num, row))
+    return header, data_rows
+
+
 def audit_eu2026_csv(
     csv_text: str,
     *,
     period_days: int = 30,
-    uhf_regime: str = "standard_direct_2eur",
 ) -> Dict[str, Any]:
-    """Parse an EU order CSV and run the EUR 3 + UHF consolidation optimizer."""
-    _resolve_uhf_regime(uhf_regime)
+    """Parse an EU order CSV and run the EUR 3 + EUR 2 UHF consolidation optimizer."""
     normalized = csv_text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n").strip()
     if not normalized:
         raise ValueError("EU order CSV input is empty.")
-    reader = csv.DictReader(io.StringIO(normalized))
-    if not reader.fieldnames:
-        raise ValueError("EU order CSV header row is missing.")
-    has_consignment_col = _validate_eu_csv_headers(reader.fieldnames)
+    raw_header, data_rows = _parse_strict_eu_csv(normalized)
+    has_consignment_col = _validate_eu_csv_headers(raw_header)
+    canonical_header = [
+        EU_CSV_HEADER_ALIASES.get(h.strip().lower(), h.strip().lower()) if h and h.strip() else ""
+        for h in raw_header
+    ]
     items: List[Dict[str, Any]] = []
-    for raw in reader:
+    for _, raw_cells in data_rows:
         row = {
-            EU_CSV_HEADER_ALIASES.get(k.strip().lower(), k.strip().lower()): (
-                v.strip() if isinstance(v, str) else v
-            )
-            for k, v in raw.items()
-            if k and k.strip()
+            canonical_header[i]: raw_cells[i].strip()
+            for i in range(len(canonical_header))
+            if canonical_header[i]
         }
-        if not any(v for v in row.values()):
-            continue
         items.append(row)
     result = audit_eu2026_orders(
         items,
-        uhf_regime=uhf_regime,
         period_days=period_days,
         require_consignment_id=has_consignment_col,
     )

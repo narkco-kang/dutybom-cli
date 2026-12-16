@@ -12,7 +12,7 @@
       "quantity": 1,
       "unit_value_eur": 18.0,
       "pid": "0789123456001",
-      "ioss_number": "IM2760000123"
+      "ioss_number": "IM0000000999"
     },
     {
       "order_id": "EU-1001",
@@ -24,7 +24,7 @@
       "quantity": 1,
       "unit_value_eur": 18.0,
       "pid": "0789123456002",
-      "ioss_number": "IM2760000123"
+      "ioss_number": "IM0000000999"
     },
     {
       "order_id": "EU-1001",
@@ -36,7 +36,7 @@
       "quantity": 1,
       "unit_value_eur": 18.0,
       "pid": "",
-      "ioss_number": "IM2760000123"
+      "ioss_number": "IM0000000999"
     },
     {
       "order_id": "EU-1002",
