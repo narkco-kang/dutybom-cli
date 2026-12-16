@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.DS_Store
+.env
+.env.*
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+apify_storage/
+storage/

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "name": "dev.dutybom/eu2026-uhf-auditor-mcp",
+  "title": "DutyBOM.dev EU 2026 (€3 Duty + €2 UHF) Parcel Consolidation MCP",
+  "description": "Deterministic EU 2026 low-value consignment fee optimizer (EUR 3/item flat duty + EUR 2/line UHF), customs line-consolidation planner, and PID/IOSS completeness auditor. Strictly 6-digit WCO HS reference only — NOT licensed customs business (19 CFR § 111.1 / CBP HQ H350722) and NOT legal advice (37 CFR § 11.14).",
+  "version": "0.1.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.apify.com/?actors=dutybom/eu2026-uhf-auditor-mcp"
+    }
+  ],
+  "_meta": {
+    "dev.dutybom/annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "license": "MIT",
+      "executionMode": "apify-actor-via-mcp-apify-com"
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "mode": "single",
+  "sku": "SPKR-MINI-2026",
+  "product_name": "Compact Wireless Reference Monitor",
+  "wco_hs6": "851822",
+  "customs_value_usd": 48.0,
+  "section232_rate_pct": 25.0,
+  "target_ratio_pct": 14.5,
+  "polymer_density_ratio": 0.45,
+  "components": [
+    {
+      "name": "CNC Aluminum Front Baffle",
+      "material_type": "aluminum",
+      "weight_g": 110.0,
+      "quantity": 1,
+      "component_role": "device"
+    },
+    {
+      "name": "Steel Magnet Yoke & Screws",
+      "material_type": "steel",
+      "weight_g": 45.0,
+      "quantity": 1,
+      "component_role": "device"
+    },
+    {
+      "name": "Copper Voice Coil & PCB Traces",
+      "material_type": "copper",
+      "weight_g": 25.0,
+      "quantity": 1,
+      "component_role": "device"
+    },
+    {
+      "name": "ABS-PC Acoustic Enclosure, Battery & PCBA",
+      "material_type": "non_metal",
+      "weight_g": 720.0,
+      "quantity": 1,
+      "component_role": "device"
+    },
+    {
+      "name": "Retail Gift Box & EPE Foam Insert",
+      "material_type": "non_metal",
+      "weight_g": 400.0,
+      "quantity": 1,
+      "component_role": "packaging"
+    }
+  ],
+  "include_fedreg_fixture": true
+}

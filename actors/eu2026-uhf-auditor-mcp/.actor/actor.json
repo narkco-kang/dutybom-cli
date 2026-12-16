@@ -1,0 +1,29 @@
+{
+  "actorSpecification": 1,
+  "name": "dutybom-eu2026-uhf-auditor-mcp",
+  "title": "DutyBOM.dev — EU 2026 (€3 Duty + €2 UHF) Parcel Consolidation & PID Auditor MCP",
+  "description": "Deterministic pre-brokerage EU 2026 cross-border e-commerce parcel optimizer for Council Reg (EU) 2026/382 (eff. 2026-07-01 EUR 3/item flat duty) and 2026-11-01 EUR 2/line Union Handling Fee (UHF). Detects redundant customs line splits across identical 6-digit WCO HS SKUs, flags missing PID/IOSS fields, and quantifies monthly EUR savings. Strictly 6-digit WCO HS reference only — NOT licensed customs business (19 CFR § 111.1 / CBP HQ H350722) and NOT legal advice (37 CFR § 11.14). Exposed to MCP clients via Apify Store / mcp.apify.com Actor runner; PPE events configured in Apify Console.",
+  "version": "0.1",
+  "meta": {
+    "templateId": "python-start",
+    "mcp": {
+      "viaApifyMcpRunner": true,
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "ppeConsoleEvents": [
+      {
+        "eventName": "order-audit",
+        "suggestedPriceUsd": 0.02
+      },
+      {
+        "eventName": "batch-eu-csv-audit",
+        "suggestedPriceUsd": 0.20
+      }
+    ]
+  },
+  "input": "./input_schema.json",
+  "dockerfile": "../Dockerfile",
+  "dockerContextDir": "../../.."
+}

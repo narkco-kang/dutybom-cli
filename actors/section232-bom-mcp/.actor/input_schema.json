@@ -1,0 +1,94 @@
+{
+  "title": "DutyBOM.dev Section 232 (9903.82.03) BOM Calculator Input",
+  "description": "Read-only deterministic engineering input for Section 232 Proclamation 11021 <15.0% device-only metal-weight ratio calculation and weight-reduction tax-savings simulation. Accepts either a single BOM JSON object or a multi-SKU CSV string. Strictly 6-digit WCO HS reference only — NOT licensed customs business (19 CFR § 111.1 / CBP HQ H350722) and NOT a legal FTO opinion (37 CFR § 11.14).",
+  "type": "object",
+  "schemaVersion": 1,
+  "x-mcp-annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "properties": {
+    "mode": {
+      "title": "Execution Mode",
+      "type": "string",
+      "description": "Choose 'single' for one hardware BOM JSON or 'batch_csv' for 1 to 1,000+ SKUs in CSV format.",
+      "enum": ["single", "batch_csv"],
+      "default": "single",
+      "editor": "select"
+    },
+    "sku": {
+      "title": "SKU Identifier",
+      "type": "string",
+      "description": "SKU code for single-BOM mode.",
+      "default": "AUDIO-PRO-01",
+      "editor": "textfield"
+    },
+    "product_name": {
+      "title": "Product Name",
+      "type": "string",
+      "description": "Human-readable hardware product description.",
+      "default": "Portable Studio Speaker",
+      "editor": "textfield"
+    },
+    "wco_hs6": {
+      "title": "6-Digit WCO HS Reference",
+      "type": "string",
+      "description": "International 6-digit WCO HS reference code (e.g., 851822). Any longer code is truncated to 6 digits; Chapters 72/73/74/76 are statutorily excluded from 9903.82.03.",
+      "default": "851822",
+      "editor": "textfield"
+    },
+    "customs_value_usd": {
+      "title": "Declared Customs Value (USD/unit)",
+      "type": "number",
+      "description": "Per-unit customs value in USD used to model Proclamation 11021 full-value Section 232 exposure and weight-reduction savings.",
+      "default": 48.0,
+      "minimum": 0
+    },
+    "section232_rate_pct": {
+      "title": "Section 232 Rate (%)",
+      "type": "number",
+      "description": "Applicable Section 232 derivative rate (typically 25 or 50).",
+      "default": 25.0,
+      "minimum": 0,
+      "maximum": 200
+    },
+    "target_ratio_pct": {
+      "title": "Target Safe-Harbor Metal Ratio (%)",
+      "type": "number",
+      "description": "Engineering redesign target strictly below 15.0% (default 14.5%).",
+      "default": 14.5,
+      "minimum": 0.1,
+      "maximum": 14.99
+    },
+    "polymer_density_ratio": {
+      "title": "Polymer-to-Metal Density Ratio",
+      "type": "number",
+      "description": "Weight ratio of replacement engineering polymer (e.g., PA6-GF30) to replaced metal (default 0.45 vs aluminum).",
+      "default": 0.45,
+      "minimum": 0
+    },
+    "components": {
+      "title": "BOM Components List (Single Mode)",
+      "type": "array",
+      "description": "List of BOM components with name, material_type (steel|aluminum|copper|other_metal|non_metal), weight_g, quantity, and component_role (device|packaging|accessory). Packaging & accessories are strictly excluded from the denominator.",
+      "editor": "json",
+      "items": {
+        "type": "object"
+      }
+    },
+    "csv_text": {
+      "title": "Multi-SKU BOM CSV (Batch Mode)",
+      "type": "string",
+      "description": "Raw CSV text containing 1 to 1,000+ SKUs when mode='batch_csv'.",
+      "editor": "textarea"
+    },
+    "include_fedreg_fixture": {
+      "title": "Include Federal Register Section 232 Reference Metadata",
+      "type": "boolean",
+      "description": "Attach keyless federalregister.gov/api/v1 query URLs & reference metadata.",
+      "default": true
+    }
+  }
+}

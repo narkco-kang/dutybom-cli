@@ -1,0 +1,45 @@
+{
+  "title": "DutyBOM.dev EU 2026 (€3 Duty + €2 UHF) Parcel Consolidation Input",
+  "description": "Read-only deterministic input for EU 2026-07-01 EUR 3 flat duty + 2026-11-01 EUR 2/line Union Handling Fee (UHF) line-consolidation optimization and PID/IOSS validation. Strictly 6-digit WCO HS reference only — NOT licensed customs business (19 CFR § 111.1 / CBP HQ H350722) and NOT legal advice (37 CFR § 11.14).",
+  "type": "object",
+  "schemaVersion": 1,
+  "x-mcp-annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "properties": {
+    "mode": {
+      "title": "Execution Mode",
+      "type": "string",
+      "description": "Choose 'orders_json' to pass structured order line items or 'batch_csv' to pass raw CSV text.",
+      "enum": ["orders_json", "batch_csv"],
+      "default": "orders_json",
+      "editor": "select"
+    },
+    "period_days": {
+      "title": "Sample Period (Days)",
+      "type": "integer",
+      "description": "Number of calendar days represented by the order batch, used to project monthly (30-day) EUR savings.",
+      "default": 7,
+      "minimum": 1,
+      "maximum": 365
+    },
+    "items": {
+      "title": "Order Line Items (JSON Mode)",
+      "type": "array",
+      "description": "Array of e-commerce order line objects with order_id, sku, wco_hs6, origin_country, quantity, unit_value_eur, pid, and ioss_number.",
+      "editor": "json",
+      "items": {
+        "type": "object"
+      }
+    },
+    "csv_text": {
+      "title": "EU Orders CSV (Batch Mode)",
+      "type": "string",
+      "description": "Raw CSV text when mode='batch_csv'.",
+      "editor": "textarea"
+    }
+  }
+}

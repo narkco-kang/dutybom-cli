@@ -1,0 +1,61 @@
+{
+  "mode": "orders_json",
+  "period_days": 7,
+  "items": [
+    {
+      "order_id": "EU-1001",
+      "sku": "TEE-BLK-M",
+      "title": "Organic Cotton T-Shirt Black M",
+      "wco_hs6": "610910",
+      "origin_country": "CN",
+      "quantity": 1,
+      "unit_value_eur": 18.0,
+      "pid": "0789123456001",
+      "ioss_number": "IM2760000123"
+    },
+    {
+      "order_id": "EU-1001",
+      "sku": "TEE-WHT-L",
+      "title": "Organic Cotton T-Shirt White L",
+      "wco_hs6": "610910",
+      "origin_country": "CN",
+      "quantity": 1,
+      "unit_value_eur": 18.0,
+      "pid": "0789123456002",
+      "ioss_number": "IM2760000123"
+    },
+    {
+      "order_id": "EU-1001",
+      "sku": "TEE-NVY-S",
+      "title": "Organic Cotton T-Shirt Navy S",
+      "wco_hs6": "610910",
+      "origin_country": "CN",
+      "quantity": 1,
+      "unit_value_eur": 18.0,
+      "pid": "",
+      "ioss_number": "IM2760000123"
+    },
+    {
+      "order_id": "EU-1002",
+      "sku": "CASE-SIL-BLU",
+      "title": "Silicone Phone Case Blue",
+      "wco_hs6": "392690",
+      "origin_country": "CN",
+      "quantity": 2,
+      "unit_value_eur": 12.0,
+      "pid": "0789123456099",
+      "ioss_number": ""
+    },
+    {
+      "order_id": "EU-1002",
+      "sku": "CASE-SIL-RED",
+      "title": "Silicone Phone Case Red",
+      "wco_hs6": "392690",
+      "origin_country": "CN",
+      "quantity": 1,
+      "unit_value_eur": 12.0,
+      "pid": "0789123456100",
+      "ioss_number": ""
+    }
+  ]
+}
