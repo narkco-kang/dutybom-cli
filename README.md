@@ -1,5 +1,7 @@
 # DutyBOM.dev — Live Trade Engineering Workbench, MIT CLI & Apify/MCP Actors
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-narkco-kang-dutybom-cli-2deee3a5/badge.svg)](https://www.tensorblock.co/mcp/servers/github-narkco-kang-dutybom-cli-2deee3a5)
+
 - **Live Web Workbench (Free Sandbox, Batch CSV & Creem.io Checkout via Clickwrap)**: [https://dutybom.yuemishuma.com](https://dutybom.yuemishuma.com) (fallback: [https://dutybom-web.onrender.com](https://dutybom-web.onrender.com))
 - **Paid Batch Audit Packs (`$49` / `$149` via Creem.io MoR)**: Open the hosted workbench → **Pricing** tab and explicitly confirm the non-brokerage / non-legal checkout consent before redirecting to Creem.io.
 - **Apify MCP Endpoints (`readOnlyHint: false` — cloud runs incur Apify Pay-Per-Event charges & write run output to your Apify Dataset; zero mutation of external user systems)**:
